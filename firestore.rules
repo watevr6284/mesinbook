@@ -35,7 +35,8 @@ service cloud.firestore {
       // akun baru hanya dibuat oleh admin (lewat menu Pengguna)
       allow create: if isAdmin();
       allow update: if isAdmin()
-        || (verified() && request.auth.uid == uid);
+        || (verified() && request.auth.uid == uid
+          && !('isLocked' in request.resource.data.diff(resource.data).affectedKeys()));
       allow delete: if isAdmin();
     }
 
