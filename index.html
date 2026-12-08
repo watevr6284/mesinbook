@@ -3410,6 +3410,9 @@ async function handlePaketSubmit(e){
   if (!projectorId && !roomId) return showToast('Pilih minimal satu: LCD atau Ruangan.', 'error');
   if (currentUser && currentUser.isLocked === true)
     return showToast('Akun Anda telah dikunci oleh admin. Tidak dapat meminjam.', 'error');
+  const activeLoans = [...state.loans, ...state.roomLoans].filter(l => l.userId === currentUser.id && l.status === 'dipinjam');
+  if (activeLoans.length)
+    return showToast('Masih ada ' + activeLoans.length + ' item yang belum dikembalikan. Kembalikan dulu sebelum meminjam baru.', 'error');
 
   const mulai = `${tgl}T${jam}`;
   try {
