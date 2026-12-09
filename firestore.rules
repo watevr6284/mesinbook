@@ -36,7 +36,8 @@ service cloud.firestore {
       allow create: if isAdmin();
       allow update: if isAdmin()
         || (verified() && request.auth.uid == uid
-          && !('isLocked' in request.resource.data.diff(resource.data).affectedKeys()));
+          && !('isLocked' in request.resource.data.diff(resource.data).affectedKeys())
+          && !('autoLocked' in request.resource.data.diff(resource.data).affectedKeys()));
       allow delete: if isAdmin();
     }
 

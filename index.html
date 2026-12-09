@@ -1292,9 +1292,16 @@ tbody tr:hover{background:#FCFCFA}
         <div class="field" style="margin-top:8px">
           <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:700;font-size:.85rem">
             <input type="checkbox" id="newUserIsLocked" style="accent-color:#F59E0B;width:16px;height:16px">
-            <span>Kunci akun (tidak bisa meminjam)</span>
+            <span>Kunci manual (tidak bisa meminjam)</span>
           </label>
-          <div class="hint" style="font-size:.78rem;color:var(--muted);margin-top:4px">Kunci mencegah akun ini melakukan peminjaman baru. Peminjaman yang aktif tidak terpengaruh.</div>
+          <div class="hint" style="font-size:.78rem;color:var(--muted);margin-top:4px">Kunci manual oleh admin. Peminjaman aktif tidak terpengaruh.</div>
+        </div>
+        <div class="field" style="margin-top:8px" id="newUserAutoLockedRow">
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:700;font-size:.85rem">
+            <input type="checkbox" id="newUserAutoLocked" style="accent-color:#F59E0B;width:16px;height:16px">
+            <span>Kunci otomatis (belum mengembalikan item)</span>
+          </label>
+          <div class="hint" style="font-size:.78rem;color:var(--muted);margin-top:4px">Sistem mengunci otomatis saat masih ada item yang belum dikembalikan. Hanya admin yang bisa membuka.</div>
         </div>
         <div class="error-text" id="userModalError" role="alert"></div>
       </div>
@@ -1839,6 +1846,17 @@ function renderProjectors(){
 /* =====================================================================
    RENDER: PEMINJAMAN
    ===================================================================== */
+async function syncUserAutoLock(uid){
+  if (!uid) return;
+  const active = [...state.loans, ...state.roomLoans].filter(l => l.userId === uid && l.status === 'dipinjam').length;
+  if (!active) return; // tidak pernah membuka kunci otomatis
+  const userRef = doc(db, 'users', uid);
+  const snap = await getDoc(userRef);
+  const data = snap.exists() ? snap.data() : {};
+  if (data.autoLocked === true) return; // sudah terkunci, jaga isLocked (manual admin) utuh
+  await updateDoc(userRef, { autoLocked: true });
+}
+
 function renderLoanCounts(){
   const loans = mergedTransactions(visibleMerged());
   $('#cntAll').textContent = loans.length;
@@ -2099,7 +2117,7 @@ function renderUsers(){
         <td style="font-size:.8rem">${esc(u.email || '—')}</td>
         <td>${esc(idNum || '—')}</td>
         <td>${esc(tipe === 'pegawai' ? '—' : (u.kelas || '—'))}</td>
-        <td>${u.role === 'admin' ? '<span class="badge admin">Admin</span>' : '<span class="badge user">User</span>'}${u.isLocked === true ? ' <span class="badge danger" style="font-size:.7rem">Kunci</span>' : ''}</td>
+        <td>${u.role === 'admin' ? '<span class="badge admin">Admin</span>' : '<span class="badge user">User</span>'}${(u.isLocked === true || u.autoLocked === true) ? ' <span class="badge danger" style="font-size:.7rem">Kunci</span>' : ''}</td>
         <td>${fmtDate(u.createdAt)}</td>
         <td><div class="row-actions">
           <button class="mini-btn" data-edit-user="${u.id}"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.83 2.83 0 0 1 4 4L8 20l-5 1 1-5Z"/></svg>Edit</button>
@@ -2973,6 +2991,7 @@ function openUserModal(user){
     $('#newUserNip').value      = editing.nip || '';
     $('#newUserRole').value     = editing.role || 'user';
     $('#newUserIsLocked').checked = editing.isLocked === true;
+    $('#newUserAutoLocked').checked = editing.autoLocked === true;
     passField.classList.add('hidden');
     btnReset.classList.remove('hidden');
   } else {
@@ -3033,7 +3052,8 @@ async function handleUserSubmit(e){
         : { tipe, nim, kelas, nip: '' };
       if (role === 'admin') Object.assign(extra, { nim: '', kelas: '', nip: '' });
       const isLocked = $('#newUserIsLocked').checked === true;
-      await updateDoc(doc(db, 'users', u.id), { nama, username, ...extra, role, isLocked });
+      const isAutoLocked = $('#newUserAutoLocked').checked === true;
+      await updateDoc(doc(db, 'users', u.id), { nama, username, ...extra, role, isLocked, autoLocked: isAutoLocked });
       if (username !== u.username){
         await setDoc(doc(db, 'usernames', username), { uid: u.id, email: u.email });
         await deleteDoc(doc(db, 'usernames', u.username));
@@ -3063,7 +3083,8 @@ async function handleUserSubmit(e){
       ? { tipe, nim: '', kelas: '', nip }
       : { tipe, nim, kelas, nip: '' };
     const isLocked = $('#newUserIsLocked').checked === true;
-    await setDoc(doc(db, 'users', cred.user.uid), { nama, username, email, ...extra, role, isLocked, createdAt: todayISO() });
+    const isAutoLocked = $('#newUserIsLocked').checked === true || $('#newUserAutoLocked').checked === true;
+    await setDoc(doc(db, 'users', cred.user.uid), { nama, username, email, ...extra, role, isLocked, autoLocked: isAutoLocked, createdAt: todayISO() });
     await setDoc(doc(db, 'usernames', username), { uid: cred.user.uid, email });
     if (role === 'admin') await sendEmailVerification(cred.user);
     await signOut(sec);
@@ -3408,8 +3429,8 @@ async function handlePaketSubmit(e){
   if (!kelas) return showToast('Kelas wajib diisi.', 'error');
   if (!mataKuliah) return showToast('Mata kuliah wajib diisi.', 'error');
   if (!projectorId && !roomId) return showToast('Pilih minimal satu: LCD atau Ruangan.', 'error');
-  if (currentUser && currentUser.isLocked === true)
-    return showToast('Akun Anda telah dikunci oleh admin. Tidak dapat meminjam.', 'error');
+  if (currentUser && (currentUser.isLocked === true || currentUser.autoLocked === true))
+    return showToast('Akun Anda terkunci (belum mengembalikan item atau dikunci admin). Tidak dapat meminjam.', 'error');
   const activeLoans = [...state.loans, ...state.roomLoans].filter(l => l.userId === currentUser.id && l.status === 'dipinjam');
   if (activeLoans.length)
     return showToast('Masih ada ' + activeLoans.length + ' item yang belum dikembalikan. Kembalikan dulu sebelum meminjam baru.', 'error');
@@ -3458,6 +3479,7 @@ async function handlePaketSubmit(e){
       }
     });
     showToast('Peminjaman berhasil diproses. Terima kasih!');
+    await syncUserAutoLock(currentUser.id);
     $('#formPaketPinjam').reset();
     $('#paketTgl').value = dateOnlyFromOffset(0);
     $('#paketTgl').min = dateOnlyFromOffset(0);
