@@ -222,6 +222,7 @@ input,select,textarea{font-family:inherit}
 .bell{
   position:relative;border:1px solid var(--line);background:var(--surface);border-radius:10px;
   width:38px;height:38px;display:flex;align-items:center;justify-content:center;color:#57534E;
+  cursor:pointer;z-index:1
 }
 .bell:hover{background:var(--gray-bg)}
 .bell-badge{
@@ -3527,7 +3528,14 @@ $('#bellNotif').addEventListener('click', () => {
     const unread = (state.notifications || []).filter(n => !n.read).length;
     if (!unread) return showToast('Tidak ada pengingat baru.', 'info');
     const b = $('#notifBanner');
-    if (b) b.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    const hidden = b.classList.contains('hidden');
+    if (hidden){
+      renderNotifBanner();
+      b.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } else {
+      b.classList.add('hidden');
+      showToast('Pengingat disembunyikan.', 'info');
+    }
     return;
   }
   const pending = mergedTransactions([...state.loans, ...state.roomLoans]).filter(l => l.status === 'menunggu_verifikasi').length;
