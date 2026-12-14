@@ -731,33 +731,34 @@ tbody tr:hover{background:#FCFCFA}
 
             <div class="field" style="margin-top:16px">
               <label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:.85rem">
-                <span>Daftar Item yang Dipinjam</span>
+                <span>Item yang Dipinjam</span>
               </label>
-              <div class="table-wrap" style="margin-top:8px">
-                <table class="table-compact">
-                  <thead>
-                    <tr>
-                      <th style="width:110px">Jenis</th>
-                      <th>Nama Item (Tersedia)</th>
-                      <th style="width:90px">Aksi</th>
-                    </tr>
-                  </thead>
-                  <tbody id="pinjamItemsBody"></tbody>
-                </table>
+
+              <div style="margin-top:12px">
+                <div style="font-weight:700;font-size:.82rem;margin-bottom:6px">Peminjaman LCD</div>
+                <div class="table-wrap">
+                  <table class="table-compact">
+                    <thead><tr><th>Nama LCD (Tersedia)</th><th style="width:90px">Aksi</th></tr></thead>
+                    <tbody id="pinjamLcdBody"></tbody>
+                  </table>
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" id="btnAddPinjamLcd" style="width:100%;margin-top:8px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Tambah LCD</button>
               </div>
-              <div style="display:flex;gap:8px;margin-top:8px">
-                <select class="plain-input" id="pinjamItemJenis" style="flex:1;font-size:.78rem;padding:6px 8px">
-                  <option value="lcd">LCD</option>
-                  <option value="ruang">Ruangan</option>
-                </select>
-                <button type="button" class="btn btn-primary btn-sm" id="btnAddPinjamItem">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Tambah
-                </button>
-                <button type="button" class="btn btn-ghost btn-sm" id="btnRefreshPinjamItems" title="Refresh data item">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1 4v6a1 1 0 0 0 1 1h6"/><path d="M23 20v-6a1 1 0 0 0-1-1H6"/></svg>
-                </button>
+
+              <div style="margin-top:16px">
+                <div style="font-weight:700;font-size:.82rem;margin-bottom:6px">Peminjaman Ruangan</div>
+                <div class="table-wrap">
+                  <table class="table-compact">
+                    <thead><tr><th>Nama Ruangan (Tersedia)</th><th style="width:90px">Aksi</th></tr></thead>
+                    <tbody id="pinjamRuangBody"></tbody>
+                  </table>
+                </div>
+                <button type="button" class="btn btn-primary btn-sm" id="btnAddPinjamRuang" style="width:100%;margin-top:8px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Tambah Ruangan</button>
               </div>
+
+              <button type="button" class="btn btn-ghost btn-sm" id="btnRefreshPinjamItems" title="Refresh data item" style="width:100%;margin-top:8px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1 4v6a1 1 0 0 0 1 1h6"/><path d="M23 20v-6a1 1 0 0 0-1-1H6"/></svg> Muat ulang daftar item tersedia</button>
             </div>
+
 
             <div class="modal-foot" style="padding:0;margin-top:6px">
               <button type="submit" class="btn btn-primary" style="width:100%">Ajukan Peminjaman</button>
@@ -3547,27 +3548,35 @@ function getAvailableItems(jenis, excludeId){
 }
 
 function renderPinjamItems(){
-  const tbody = $('#pinjamItemsBody');
-  if (!tbody) return;
-  tbody.innerHTML = pinjamItems.length === 0
-    ? '<tr><td colspan="3" style="text-align:center;color:var(--muted);padding:12px">Belum ada item dipilih. Klik "Tambah Item".</td></tr>'
-    : pinjamItems.map((it, idx) => {
-        const avail = getAvailableItems(it.jenis, it.itemId);
-        const cur = (it.jenis === 'lcd' ? state.projectors : state.rooms).find(p => p.id === it.itemId);
-        return `<tr>
-          <td style="font-size:.78rem">${it.jenis === 'lcd' ? 'LCD' : 'Ruang'}</td>
-          <td>
-            <select class="plain-input" id="pinjamItemSel-${idx}" style="width:100%;font-size:.78rem;padding:6px 8px">
-              <option value="">-- Pilih ${it.jenis === 'lcd' ? 'LCD' : 'Ruangan'} --</option>
-              ${avail.map(p => '<option value="' + p.id + '" ' + (p.id === it.itemId ? 'selected' : '') + '>' + esc((it.jenis === 'lcd' ? p.kode + ' - ' : '') + p.nama) + '</option>').join('')}
-            </select>
-          </td>
-          <td style="text-align:center">
-            <button type="button" class="mini-btn danger" data-remove-pinjam-item="' + idx + '">×</button>
-          </td>
-        </tr>`;
-      }).join('');
+  const lcdBody = $('#pinjamLcdBody');
+  const ruangBody = $('#pinjamRuangBody');
+  if (!lcdBody || !ruangBody) return;
+  const rowHTML = (it, idx) => {
+    const pool = it.jenis === 'lcd' ? state.projectors : state.rooms;
+    const avail = getAvailableItems(it.jenis, it.itemId);
+    const cur = (pool || []).find(p => p.id === it.itemId);
+    let opts = '';
+    if (cur) opts += '<option value="' + cur.id + '" selected>' + esc((it.jenis === 'lcd' ? cur.kode + ' - ' : '') + cur.nama) + '</option>';
+    opts += avail.map(p => '<option value="' + p.id + '">' + esc((it.jenis === 'lcd' ? p.kode + ' - ' : '') + p.nama) + '</option>').join('');
+    return `<tr>
+      <td>
+        <select class="plain-input" id="pinjamItemSel-${idx}" style="width:100%;font-size:.78rem;padding:6px 8px">
+          <option value="">-- Pilih ${it.jenis === 'lcd' ? 'LCD' : 'Ruangan'} yang tersedia --</option>
+          ${opts}
+        </select>
+      </td>
+      <td style="text-align:center">
+        <button type="button" class="mini-btn danger" data-remove-pinjam-item="${idx}">×</button>
+      </td>
+    </tr>`;
+  };
+  const indexed = pinjamItems.map((it, idx) => ({ it, idx }));
+  const lcdRows = indexed.filter(x => x.it.jenis === 'lcd');
+  const ruangRows = indexed.filter(x => x.it.jenis === 'ruang');
+  lcdBody.innerHTML = lcdRows.length ? lcdRows.map(x => rowHTML(x.it, x.idx)).join('') : '<tr><td colspan="2" style="text-align:center;color:var(--muted);padding:12px">Belum ada LCD dipilih. Klik "Tambah LCD".</td></tr>';
+  ruangBody.innerHTML = ruangRows.length ? ruangRows.map(x => rowHTML(x.it, x.idx)).join('') : '<tr><td colspan="2" style="text-align:center;color:var(--muted);padding:12px">Belum ada ruangan dipilih. Klik "Tambah Ruangan".</td></tr>';
 }
+
 
 function addPinjamItem(jenis){
   const avail = getAvailableItems(jenis, null);
@@ -3667,13 +3676,16 @@ async function handlePaketSubmit(e){
   }
 }
 $('#formPaketPinjam').addEventListener('submit', handlePaketSubmit);
-$('#btnAddPinjamItem').addEventListener('click', () => {
-  const jenis = $('#pinjamItemJenis').value;
-  const pool = jenis === 'lcd' ? state.projectors : state.rooms;
-  if (!pool || !pool.some(p => p.status === 'tersedia' && !pinjamItems.some(i => i.itemId === p.id)))
-    return showToast('Tidak ada ' + (jenis === 'lcd' ? 'LCD' : 'ruangan') + ' yang tersedia.', 'error');
-  addPinjamItem(jenis);
+document.addEventListener('change', e => {
+  if (e.target && e.target.id && e.target.id.startsWith('pinjamItemSel-')){
+    const idx = Number(e.target.id.replace('pinjamItemSel-', ''));
+    if (!isNaN(idx) && pinjamItems[idx] && e.target.value) pinjamItems[idx].itemId = e.target.value;
+  }
 });
+const btnRefreshPinjamItems = $('#btnRefreshPinjamItems');
+if (btnRefreshPinjamItems) btnRefreshPinjamItems.addEventListener('click', () => { renderPinjamItems(); showToast('Daftar item diperbarui.', 'info'); });
+$('#btnAddPinjamLcd').addEventListener('click', () => addPinjamItem('lcd'));
+$('#btnAddPinjamRuang').addEventListener('click', () => addPinjamItem('ruang'));
 document.addEventListener('click', e => {
   const rm = e.target.closest('[data-remove-pinjam-item]');
   if (rm){ removePinjamItem(Number(rm.dataset.removePinjamItem)); return; }
