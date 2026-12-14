@@ -327,6 +327,14 @@ input,select,textarea{font-family:inherit}
 .table-compact thead th{white-space:normal;line-height:1.25;font-size:.62rem;vertical-align:middle}
 .table-compact tbody td{white-space:normal;word-break:break-word;vertical-align:top}
 .table-compact .badge{font-size:.62rem;padding:4px 8px}
+.pinjam-preview{margin-top:12px;border:1px solid var(--line);border-radius:12px;background:#FAFAF8;padding:12px 14px}
+.pinjam-preview h4{margin:0 0 8px;font-size:.8rem;letter-spacing:.03em;text-transform:uppercase;color:var(--muted)}
+.pinjam-preview .pv-row{display:flex;gap:8px;flex-wrap:wrap;font-size:.8rem;margin-bottom:4px}
+.pinjam-preview .pv-label{font-weight:700;color:var(--muted);min-width:96px}
+.pinjam-preview .pv-group{margin-top:8px}
+.pinjam-preview .pv-group b{font-size:.78rem}
+.pinjam-preview ul{margin:4px 0 0 18px;padding:0;font-size:.8rem}
+.pinjam-preview .pv-total{margin-top:8px;font-weight:800;font-size:.82rem}
 table{width:100%;border-collapse:collapse;font-size:.85rem}
 thead th{
   text-align:left;font-size:.66rem;letter-spacing:.11em;text-transform:uppercase;color:var(--muted);
@@ -758,6 +766,8 @@ tbody tr:hover{background:#FCFCFA}
                 </button>
               </div>
             </div>
+
+            <div id="pinjamPreview" class="pinjam-preview"></div>
 
             <div class="modal-foot" style="padding:0;margin-top:6px">
               <button type="submit" class="btn btn-primary" style="width:100%">Ajukan Peminjaman</button>
@@ -3567,6 +3577,32 @@ function renderPinjamItems(){
           </td>
         </tr>`;
       }).join('');
+  renderPinjamPreview();
+}
+
+function renderPinjamPreview(){
+  const el = $('#pinjamPreview');
+  if (!el) return;
+  const val = id => { const n = $('#' + id); return n ? n.value.trim() : ''; };
+  const lcds = pinjamItems.filter(i => i.jenis === 'lcd');
+  const ruangan = pinjamItems.filter(i => i.jenis === 'ruang');
+  const labelOf = it => {
+    const pool = it.jenis === 'lcd' ? state.projectors : state.rooms;
+    const p = (pool || []).find(x => x.id === it.itemId);
+    return p ? esc((it.jenis === 'lcd' ? p.kode + ' - ' : '') + p.nama) : '<span style="color:var(--muted)">(item belum dipilih)</span>';
+  };
+  const groupHTML = (title, arr) => arr.length
+    ? `<div class="pv-group"><b>${title} (${arr.length})</b><ul>${arr.map(i => '<li>' + labelOf(i) + '</li>').join('')}</ul></div>`
+    : `<div class="pv-group"><b>${title} (0)</b></div>`;
+  el.innerHTML = `
+    <h4>Preview Peminjaman</h4>
+    <div class="pv-row"><span class="pv-label">Peminjam</span><span>${esc(val('paketNama') || '-')}</span></div>
+    <div class="pv-row"><span class="pv-label">NIM / Kelas</span><span>${esc(val('paketNim') || '-')} / ${esc(val('paketKelas') || '-')}</span></div>
+    <div class="pv-row"><span class="pv-label">Mata Kuliah/Kegiatan</span><span>${esc(val('paketMataKuliah') || '-')}</span></div>
+    <div class="pv-row"><span class="pv-label">Waktu Pinjam</span><span>${esc(val('paketTgl') || '-')} ${esc(val('paketJam') || '')}</span></div>
+    ${groupHTML('LCD', lcds)}
+    ${groupHTML('Ruangan', ruangan)}
+    <div class="pv-total">Total item: ${pinjamItems.length}</div>`;
 }
 
 function addPinjamItem(jenis){
@@ -3667,6 +3703,15 @@ async function handlePaketSubmit(e){
   }
 }
 $('#formPaketPinjam').addEventListener('submit', handlePaketSubmit);
+['paketNama','paketNim','paketKelas','paketMataKuliah','paketTgl','paketJam'].forEach(id => {
+  const el = $('#' + id);
+  if (el){ el.addEventListener('input', renderPinjamPreview); el.addEventListener('change', renderPinjamPreview); }
+});
+document.addEventListener('change', e => {
+  if (e.target && e.target.id && e.target.id.startsWith('pinjamItemSel-')) renderPinjamPreview();
+});
+const btnRefreshPinjamItems = $('#btnRefreshPinjamItems');
+if (btnRefreshPinjamItems) btnRefreshPinjamItems.addEventListener('click', () => { renderPinjamItems(); showToast('Daftar item diperbarui.', 'info'); });
 $('#btnAddPinjamItem').addEventListener('click', () => {
   const jenis = $('#pinjamItemJenis').value;
   const pool = jenis === 'lcd' ? state.projectors : state.rooms;
