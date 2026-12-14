@@ -753,6 +753,9 @@ tbody tr:hover{background:#FCFCFA}
                 <button type="button" class="btn btn-primary btn-sm" id="btnAddPinjamItem">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Tambah
                 </button>
+                <button type="button" class="btn btn-ghost btn-sm" id="btnRefreshPinjamItems" title="Refresh data item">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1 4v6a1 1 0 0 0 1 1h6"/><path d="M23 20v-6a1 1 0 0 0-1-1H6"/></svg>
+                </button>
               </div>
             </div>
 
@@ -1444,7 +1447,7 @@ const itemOf = l => l.jenis === 'ruang' ? roomById(l.roomId) : projectorById(l.p
 function startSubscriptions(){
   stopSubscriptions();
   unsubs.push(onSnapshot(collection(db, 'projectors'), snap => {
-    state.projectors = snap.docs.map(d => ({ ...d.data(), id: d.id }));
+    state.projectors = snap.docs.map(d => { const x = d.data(); x.status = String(x.status || '').trim().toLowerCase(); return { ...x, id: d.id }; });
     if (currentUser) renderAll();
   }));
   unsubs.push(onSnapshot(collection(db, 'loans'), snap => {
@@ -1452,7 +1455,7 @@ function startSubscriptions(){
     if (currentUser) renderAll();
   }));
   unsubs.push(onSnapshot(collection(db, 'rooms'), snap => {
-    state.rooms = snap.docs.map(d => ({ ...d.data(), id: d.id }));
+    state.rooms = snap.docs.map(d => { const x = d.data(); x.status = String(x.status || '').trim().toLowerCase(); return { ...x, id: d.id }; });
     if (currentUser) renderAll();
   }));
   unsubs.push(onSnapshot(collection(db, 'room_loans'), snap => {
@@ -3423,7 +3426,10 @@ $$('.toggle-pass').forEach(btn => btn.addEventListener('click', () => {
 
 // navigasi
 // tab sub-menu gabungan (LCD | Ruang)
-$$('.nav-item[data-view]').forEach(btn => btn.addEventListener('click', () => switchView(btn.dataset.view)));
+$$('.nav-item[data-view]').forEach(btn => btn.addEventListener('click', () => {
+  switchView(btn.dataset.view);
+  if (btn.dataset.view === 'pinjam') renderPinjamItems();
+}));
 $('#btnHamburger').addEventListener('click', () => { $('#sidebar').classList.add('open'); $('#sidebarOverlay').classList.add('show'); });
 $('#sidebarOverlay').addEventListener('click', () => { $('#sidebar').classList.remove('open'); $('#sidebarOverlay').classList.remove('show'); });
 $('#btnLogout').addEventListener('click', logout);
