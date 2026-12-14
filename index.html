@@ -3571,6 +3571,8 @@ async function handlePaketSubmit(e){
   if (!kelas) return showToast('Kelas wajib diisi.', 'error');
   if (!mataKuliah) return showToast('Mata kuliah wajib diisi.', 'error');
   if (pinjamItems.length === 0) return showToast('Pilih minimal satu item.', 'error');
+  if (!tgl) return showToast('Tanggal pinjam wajib diisi.', 'error');
+  if (!jam) return showToast('Jam pinjam wajib diisi.', 'error');
   if (currentUser && (currentUser.isLocked === true || currentUser.autoLocked === true))
     return showToast('Akun Anda terkunci (belum mengembalikan item atau dikunci admin). Tidak dapat meminjam.', 'error');
 
@@ -3625,7 +3627,8 @@ async function handlePaketSubmit(e){
     } else {
       const code = err && err.code ? err.code : '';
       const msg = err && err.message ? err.message : '';
-      showToast('Gagal memproses peminjaman: ' + (code || msg || 'Periksa koneksi kamu.'), 'error');
+      const detail = pinjamItems.map(it => it.jenis + ':' + it.itemId).join(', ');
+      showToast('Gagal memproses peminjaman (' + code + '): ' + msg + '\nItem: ' + detail, 'error');
     }
   }
 }
