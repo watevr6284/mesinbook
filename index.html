@@ -1013,6 +1013,10 @@ tbody tr:hover{background:#FCFCFA}
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2"/><circle cx="9.5" cy="7.5" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
             Tambah Pengguna
           </button>
+          <button class="btn btn-ghost" id="btnExportDataJson" title="Unduh semua data (users, item, pinjaman, notifikasi) sebagai JSON untuk migrasi">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            Export Data JSON
+          </button>
         </div>
         <div class="table-wrap"><div class="table-scroll">
           <table class="table-compact" aria-label="Daftar akun terdaftar">
@@ -1863,7 +1867,11 @@ function renderProjectors(){
    RENDER: PEMINJAMAN
    ===================================================================== */
 /* Cek pinjaman terlambat > 24 jam → kunci otomatis akun peminjam (hanya admin yang buka) */
+let lastOverdueCheckAt = 0;
 async function checkOverdueAutoLock(){
+  const nowMs = Date.now();
+  if (nowMs - lastOverdueCheckAt < 10 * 60 * 1000) return; // throttle: hemat kuota read Firestore
+  lastOverdueCheckAt = nowMs;
   const now = new Date();
   const overdueUsers = new Set();
   for (const l of [...state.loans, ...state.roomLoans]){
@@ -1873,7 +1881,8 @@ async function checkOverdueAutoLock(){
       if (diffHours > 24 && l.userId) overdueUsers.add(l.userId);
     }
   }
-  for (const uid of overdueUsers){
+  const targets = !currentUser ? [] : (currentUser.role === 'admin' ? [...overdueUsers] : (overdueUsers.has(currentUser.id) ? [currentUser.id] : []));
+  for (const uid of targets){
     const userRef = doc(db, 'users', uid);
     const snap = await getDoc(userRef);
     const data = snap.exists() ? snap.data() : {};
@@ -3821,6 +3830,27 @@ $('#btnDownloadCreds').addEventListener('click', () => {
   const a = document.createElement('a');
   a.href = url; a.download = 'akun-mesinbook.csv'; a.click();
   URL.revokeObjectURL(url);
+});
+$('#btnExportDataJson').addEventListener('click', () => {
+  if (!currentUser || currentUser.role !== 'admin') return showToast('Hanya admin yang bisa export data.', 'error');
+  const payload = {
+    exportedAt: nowLocalValue(),
+    app: 'MESINBOOK-Firebase',
+    users: state.users || [],
+    projectors: state.projectors || [],
+    rooms: state.rooms || [],
+    loans: state.loans || [],
+    room_loans: state.roomLoans || [],
+    notifications: state.notifications || []
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'mesinbook-export-' + todayISO() + '.json';
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast('Data berhasil diexport (JSON).');
 });
 $('#btnCopyCreds').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(credsCsv().replace(/^\uFEFF/, '')); showToast('Daftar akun disalin ke clipboard.'); }
