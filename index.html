@@ -327,6 +327,8 @@ input,select,textarea{font-family:inherit}
 .table-compact thead th{white-space:normal;line-height:1.25;font-size:.62rem;vertical-align:middle}
 .table-compact tbody td{white-space:normal;word-break:break-word;vertical-align:top}
 .table-compact .badge{font-size:.62rem;padding:4px 8px}
+.pinjam-sections{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:12px;align-items:start}
+@media (max-width:768px){.pinjam-sections{grid-template-columns:1fr}}
 table{width:100%;border-collapse:collapse;font-size:.85rem}
 thead th{
   text-align:left;font-size:.66rem;letter-spacing:.11em;text-transform:uppercase;color:var(--muted);
@@ -734,7 +736,8 @@ tbody tr:hover{background:#FCFCFA}
                 <span>Item yang Dipinjam</span>
               </label>
 
-              <div style="margin-top:12px">
+              <div class="pinjam-sections">
+              <div>
                 <div style="font-weight:700;font-size:.82rem;margin-bottom:6px">Peminjaman LCD</div>
                 <div class="table-wrap">
                   <table class="table-compact">
@@ -745,7 +748,7 @@ tbody tr:hover{background:#FCFCFA}
                 <button type="button" class="btn btn-primary btn-sm" id="btnAddPinjamLcd" style="width:100%;margin-top:8px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Tambah LCD</button>
               </div>
 
-              <div style="margin-top:16px">
+              <div>
                 <div style="font-weight:700;font-size:.82rem;margin-bottom:6px">Peminjaman Ruangan</div>
                 <div class="table-wrap">
                   <table class="table-compact">
@@ -754,6 +757,7 @@ tbody tr:hover{background:#FCFCFA}
                   </table>
                 </div>
                 <button type="button" class="btn btn-primary btn-sm" id="btnAddPinjamRuang" style="width:100%;margin-top:8px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Tambah Ruangan</button>
+              </div>
               </div>
 
               <button type="button" class="btn btn-ghost btn-sm" id="btnRefreshPinjamItems" title="Refresh data item" style="width:100%;margin-top:8px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1 4v6a1 1 0 0 0 1 1h6"/><path d="M23 20v-6a1 1 0 0 0-1-1H6"/></svg> Muat ulang daftar item tersedia</button>
