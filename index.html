@@ -2465,7 +2465,7 @@ function renderEditItemRows(){
       .sort((a, b) => String(a.kode).localeCompare(String(b.kode)))
       .forEach(p => {
         if (p.id === it.itemId) return;
-        const tag = ` (${p.status === 'dipinjam' ? 'Dipinjam' : 'Maintenance'})`;
+        const tag = p.status === 'tersedia' ? '' : ` (${p.status === 'dipinjam' ? 'Dipinjam' : 'Maintenance'})`;
         const dis = p.status !== 'tersedia';
         options += `<option value="${p.id}" ${dis ? 'disabled' : ''}>${esc(p.kode + ' - ' + p.nama + tag)}</option>`;
       });
