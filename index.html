@@ -718,20 +718,6 @@ tbody tr:hover{background:#FCFCFA}
             </div>
             <div class="form-row">
               <div class="field">
-                <label for="paketLcd">Nama LCD <span class="req">*</span></label>
-                <select class="plain-input" id="paketLcd" required>
-                  <option value="">-- Pilih LCD yang tersedia --</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="paketRuang">Nama Ruang <span class="req">*</span></label>
-                <select class="plain-input" id="paketRuang" required>
-                  <option value="">-- Pilih Ruangan yang tersedia --</option>
-                </select>
-              </div>
-            </div>
-            <div class="form-row">
-              <div class="field">
                 <label for="paketTgl">Tanggal Pinjam <span class="req">*</span></label>
                 <input class="plain-input" type="date" id="paketTgl">
                 <div class="hint" style="margin-top:2px">Otomatis: tanggal hari ini.</div>
@@ -742,6 +728,28 @@ tbody tr:hover{background:#FCFCFA}
                 <div class="hint" style="margin-top:2px">Otomatis: jam saat ini.</div>
               </div>
             </div>
+
+            <div class="field" style="margin-top:16px">
+              <label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:.85rem">
+                <span>Daftar Item yang Dipinjam</span>
+              </label>
+              <div class="table-wrap" style="margin-top:8px">
+                <table class="table-compact">
+                  <thead>
+                    <tr>
+                      <th style="width:110px">Jenis</th>
+                      <th>Nama Item (Tersedia)</th>
+                      <th style="width:90px">Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody id="pinjamItemsBody"></tbody>
+                </table>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" id="btnAddPinjamItem" style="width:100%;margin-top:8px">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Tambah Item
+              </button>
+            </div>
+
             <div class="modal-foot" style="padding:0;margin-top:6px">
               <button type="submit" class="btn btn-primary" style="width:100%">Ajukan Peminjaman</button>
             </div>
@@ -1426,6 +1434,7 @@ let currentView = 'dashboard';
 let confirmCallback = null;
 let loanFilter = 'semua';
 let unsubs = [];
+let pinjamItems = []; // { jenis: 'lcd'|'ruang', itemId: string }
 let notifInit = false;
 
 const userById = id => state.users.find(u => u.id === id);
@@ -1847,6 +1856,28 @@ function renderProjectors(){
 /* =====================================================================
    RENDER: PEMINJAMAN
    ===================================================================== */
+/* Cek pinjaman terlambat > 24 jam → kunci otomatis akun peminjam (hanya admin yang buka) */
+async function checkOverdueAutoLock(){
+  const now = new Date();
+  const overdueUsers = new Set();
+  for (const l of [...state.loans, ...state.roomLoans]){
+    if (l.status === 'dipinjam' || l.status === 'menunggu_verifikasi'){
+      const tgl = new Date(l.tglPinjam);
+      const diffHours = (now - tgl) / (1000 * 60 * 60);
+      if (diffHours > 24 && l.userId) overdueUsers.add(l.userId);
+    }
+  }
+  for (const uid of overdueUsers){
+    const userRef = doc(db, 'users', uid);
+    const snap = await getDoc(userRef);
+    const data = snap.exists() ? snap.data() : {};
+    if (data.autoLocked !== true){
+      await updateDoc(userRef, { autoLocked: true });
+      showToast('Akun terkunci otomatis karena pinjaman melewati 24 jam.', 'warning');
+    }
+  }
+}
+
 async function syncUserAutoLock(uid){
   if (!uid) return;
   const active = [...state.loans, ...state.roomLoans].filter(l => l.userId === uid && l.status === 'dipinjam').length;
@@ -2699,6 +2730,7 @@ function renderAll(){
   if (currentUser.role === 'admin'){ renderReport(); renderUsers(); renderRuangData(); }
   renderNotifBanner();
   updateBellBadge();
+  if (currentUser) checkOverdueAutoLock();
 }
 
 /* =====================================================================
@@ -3357,9 +3389,21 @@ document.addEventListener('click', e => {
   if (remind){ sendReminder(decodeURIComponent(remind.dataset.remind)); return; }
   if (e.target.closest('#btnReadNotif')){ markNotifsRead(); return; }
   const borrow = e.target.closest('[data-borrow]');
-  if (borrow){ switchView('pinjam'); const sel = $('#paketLcd'); if (sel) sel.value = borrow.dataset.borrow; return; }
+  if (borrow){
+    switchView('pinjam');
+    const id = borrow.dataset.borrow;
+    if (!pinjamItems.find(i => i.jenis === 'lcd' && i.itemId === id)) pinjamItems.push({ jenis: 'lcd', itemId: id });
+    renderPinjamItems();
+    return;
+  }
   const borrowRoom = e.target.closest('[data-borrow-room]');
-  if (borrowRoom){ switchView('pinjam'); const sel = $('#paketRuang'); if (sel) sel.value = borrowRoom.dataset.borrowRoom; return; }
+  if (borrowRoom){
+    switchView('pinjam');
+    const id = borrowRoom.dataset.borrowRoom;
+    if (!pinjamItems.find(i => i.jenis === 'ruang' && i.itemId === id)) pinjamItems.push({ jenis: 'ruang', itemId: id });
+    renderPinjamItems();
+    return;
+  }
   const edit = e.target.closest('[data-edit]');
   if (edit) return openProjectorModal(projectorById(edit.dataset.edit));
   const editRoom = e.target.closest('[data-edit-room]');
@@ -3396,22 +3440,51 @@ document.addEventListener('click', e => {
 
 // peminjaman paket (satu formulir: LCD & Ruang)
 function renderPaketDropdowns(){
-  const proj = (state.projectors || []).filter(p => p.status === 'tersedia').sort((a, b) => String(a.kode).localeCompare(String(b.kode)));
-  const rooms = (state.rooms || []).filter(r => r.status === 'tersedia').sort((a, b) => String(a.kode).localeCompare(String(b.kode)));
-  const lcdSel = $('#paketLcd');
-  const ruangSel = $('#paketRuang');
-  const lcdVal = lcdSel ? lcdSel.value : '';
-  const ruangVal = ruangSel ? ruangSel.value : '';
-  if (lcdSel){
-    lcdSel.innerHTML = '<option value="">-- Pilih LCD yang tersedia --</option>' +
-      proj.map(p => `<option value="${p.id}">${esc(p.kode)} - ${esc(p.nama)}</option>`).join('');
-    if (lcdVal) lcdSel.value = lcdVal;
-  }
-  if (ruangSel){
-    ruangSel.innerHTML = '<option value="">-- Pilih Ruangan yang tersedia --</option>' +
-      rooms.map(r => `<option value="${r.id}">${esc(r.nama)}</option>`).join('');
-    if (ruangVal) ruangSel.value = ruangVal;
-  }
+  // dropdown item sekarang diatur per-baris melalui renderPinjamItems();
+  // fungsi ini dipertahankan sebagai no-op untuk kompatibilitas pemanggilan lama
+  return;
+}
+
+/* ---------- daftar item pinjam (multi-item, hanya tersedia) ---------- */
+function getAvailableItems(jenis, excludeId){
+  const pool = jenis === 'lcd' ? state.projectors : state.rooms;
+  const used = pinjamItems.map(i => i.itemId);
+  return (pool || []).filter(p => p.status === 'tersedia' && p.id !== excludeId && !used.includes(p.id));
+}
+
+function renderPinjamItems(){
+  const tbody = $('#pinjamItemsBody');
+  if (!tbody) return;
+  tbody.innerHTML = pinjamItems.length === 0
+    ? '<tr><td colspan="3" style="text-align:center;color:var(--muted);padding:12px">Belum ada item dipilih. Klik "Tambah Item".</td></tr>'
+    : pinjamItems.map((it, idx) => {
+        const avail = getAvailableItems(it.jenis, it.itemId);
+        const cur = (it.jenis === 'lcd' ? state.projectors : state.rooms).find(p => p.id === it.itemId);
+        return `<tr>
+          <td style="font-size:.78rem">${it.jenis === 'lcd' ? 'LCD' : 'Ruang'}</td>
+          <td>
+            <select class="plain-input" id="pinjamItemSel-${idx}" style="width:100%;font-size:.78rem;padding:6px 8px">
+              <option value="">-- Pilih ${it.jenis === 'lcd' ? 'LCD' : 'Ruangan'} --</option>
+              ${avail.map(p => '<option value="' + p.id + '" ' + (p.id === it.itemId ? 'selected' : '') + '>' + esc((it.jenis === 'lcd' ? p.kode + ' - ' : '') + p.nama) + '</option>').join('')}
+            </select>
+          </td>
+          <td style="text-align:center">
+            <button type="button" class="mini-btn danger" data-remove-pinjam-item="' + idx + '">×</button>
+          </td>
+        </tr>`;
+      }).join('');
+}
+
+function addPinjamItem(jenis){
+  const avail = getAvailableItems(jenis, null);
+  if (!avail.length) return showToast('Tidak ada ' + (jenis === 'lcd' ? 'LCD' : 'ruangan') + ' yang tersedia.', 'error');
+  pinjamItems.push({ jenis: jenis, itemId: avail[0].id });
+  renderPinjamItems();
+}
+
+function removePinjamItem(idx){
+  pinjamItems.splice(idx, 1);
+  renderPinjamItems();
 }
 
 async function handlePaketSubmit(e){
@@ -3420,8 +3493,6 @@ async function handlePaketSubmit(e){
   const nim = $('#paketNim').value.trim();
   const kelas = $('#paketKelas').value.trim();
   const mataKuliah = $('#paketMataKuliah').value.trim();
-  const projectorId = $('#paketLcd').value;
-  const roomId = $('#paketRuang').value;
   const tgl = $('#paketTgl').value;
   const jam = $('#paketJam').value;
 
@@ -3429,49 +3500,37 @@ async function handlePaketSubmit(e){
   if (!nimValid(nim)) return showToast('NIM wajib diisi (angka, maks 9 digit).', 'error');
   if (!kelas) return showToast('Kelas wajib diisi.', 'error');
   if (!mataKuliah) return showToast('Mata kuliah wajib diisi.', 'error');
-  if (!projectorId && !roomId) return showToast('Pilih minimal satu: LCD atau Ruangan.', 'error');
+  if (pinjamItems.length === 0) return showToast('Pilih minimal satu item.', 'error');
   if (currentUser && (currentUser.isLocked === true || currentUser.autoLocked === true))
     return showToast('Akun Anda terkunci (belum mengembalikan item atau dikunci admin). Tidak dapat meminjam.', 'error');
-  const activeLoans = [...state.loans, ...state.roomLoans].filter(l => l.userId === currentUser.id && l.status === 'dipinjam');
-  if (activeLoans.length)
-    return showToast('Masih ada ' + activeLoans.length + ' item yang belum dikembalikan. Kembalikan dulu sebelum meminjam baru.', 'error');
+
+  // sinkronkan pilihan item dari dropdown per baris
+  for (let i = 0; i < pinjamItems.length; i++){
+    const sel = $('#pinjamItemSel-' + i);
+    if (sel && sel.value) pinjamItems[i].itemId = sel.value;
+  }
+  pinjamItems = pinjamItems.filter(it => it.itemId);
+  if (pinjamItems.length === 0) return showToast('Pilih minimal satu item.', 'error');
 
   const mulai = `${tgl}T${jam}`;
+  const borrower = {
+    userId: currentUser.id,
+    borrowerNama: nama,
+    borrowerTipe: 'mahasiswa',
+    borrowerNim: nim,
+    borrowerNip: '',
+    borrowerKelas: kelas,
+    mataKuliah
+  };
   try {
     await runTransaction(db, async (tx) => {
-      const pRef = projectorId ? doc(db, 'projectors', projectorId) : null;
-      const rRef = roomId ? doc(db, 'rooms', roomId) : null;
-      if (pRef){
-        const snap = await tx.get(pRef);
+      for (const it of pinjamItems){
+        const ref = doc(db, it.jenis === 'lcd' ? 'projectors' : 'rooms', it.itemId);
+        const snap = await tx.get(ref);
         if (!snap.exists() || snap.data().status !== 'tersedia') throw new Error('UNIT_TAKEN');
-      }
-      if (rRef){
-        const snap = await tx.get(rRef);
-        if (!snap.exists() || snap.data().status !== 'tersedia') throw new Error('UNIT_TAKEN');
-      }
-      const borrower = {
-        userId: currentUser.id,
-        borrowerNama: nama,
-        borrowerTipe: 'mahasiswa',
-        borrowerNim: nim,
-        borrowerNip: '',
-        borrowerKelas: kelas,
-        mataKuliah
-      };
-      if (pRef){
-        tx.update(pRef, { status: 'dipinjam' });
-        tx.set(doc(collection(db, 'loans')), {
-          projectorId,
-          ...borrower,
-          tglPinjam: mulai,
-          tglKembali: null,
-          status: 'dipinjam'
-        });
-      }
-      if (rRef){
-        tx.update(rRef, { status: 'dipinjam' });
-        tx.set(doc(collection(db, 'room_loans')), {
-          roomId,
+        tx.update(ref, { status: 'dipinjam' });
+        tx.set(doc(collection(db, it.jenis === 'lcd' ? 'loans' : 'room_loans')), {
+          ...(it.jenis === 'lcd' ? { projectorId: it.itemId } : { roomId: it.itemId }),
           ...borrower,
           tglPinjam: mulai,
           tglKembali: null,
@@ -3479,8 +3538,10 @@ async function handlePaketSubmit(e){
         });
       }
     });
-    showToast('Peminjaman berhasil diproses. Terima kasih!');
+    showToast('Peminjaman ' + pinjamItems.length + ' item berhasil diproses. Terima kasih!');
     await syncUserAutoLock(currentUser.id);
+    pinjamItems = [];
+    renderPinjamItems();
     $('#formPaketPinjam').reset();
     $('#paketTgl').value = dateOnlyFromOffset(0);
     $('#paketTgl').min = dateOnlyFromOffset(0);
@@ -3490,13 +3551,23 @@ async function handlePaketSubmit(e){
     console.error(err);
     if (err && err.message === 'UNIT_TAKEN'){
       showToast('Item baru saja dipinjam orang lain. Pilih item lain.', 'error');
-      renderPaketDropdowns();
+      renderPinjamItems();
     } else {
       showToast('Gagal memproses peminjaman. Periksa koneksi kamu.', 'error');
     }
   }
 }
 $('#formPaketPinjam').addEventListener('submit', handlePaketSubmit);
+$('#btnAddPinjamItem').addEventListener('click', () => {
+  const hasLcd = (state.projectors || []).some(p => p.status === 'tersedia');
+  const hasRoom = (state.rooms || []).some(r => r.status === 'tersedia');
+  if (!hasLcd && !hasRoom) return showToast('Tidak ada item yang tersedia.', 'error');
+  addPinjamItem(hasLcd ? 'lcd' : 'ruang');
+});
+document.addEventListener('click', e => {
+  const rm = e.target.closest('[data-remove-pinjam-item]');
+  if (rm){ removePinjamItem(Number(rm.dataset.removePinjamItem)); return; }
+});
 
 // peminjaman
 $('#loanSearch').addEventListener('input', renderLoans);
