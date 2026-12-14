@@ -1149,17 +1149,9 @@ tbody tr:hover{background:#FCFCFA}
     </div>
     <div class="modal-body">
       <p class="hint" id="editItemPaket" style="margin-top:0"></p>
-      <div class="field" id="editLcdField">
-        <label for="editLcdSel">Nama LCD</label>
-        <select class="plain-input" id="editLcdSel"></select>
-        <div class="hint" id="editLcdHint">Hanya LCD berstatus Tersedia yang bisa dipilih.</div>
-      </div>
-      <div class="field" id="editRoomField">
-        <label for="editRoomSel">Nama Ruang</label>
-        <select class="plain-input" id="editRoomSel"></select>
-        <div class="hint" id="editRoomHint">Hanya Ruang berstatus Tersedia yang bisa dipilih.</div>
-      </div>
-      <p class="hint" style="margin-top:4px">Untuk peminjaman yang masih/akan diverifikasi, unit lama dilepas ke <b>Tersedia</b> dan unit baru diambil. Untuk yang sudah <b>Dikembalikan</b>, hanya referensi di riwayat yang diperbaiki.</p>
+      <div id="editItemAddBtns" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"></div>
+      <div id="editItemRows"></div>
+      <p class="hint" style="margin-top:4px">Untuk item yang masih/akan diverifikasi, unit lama dilepas ke <b>Tersedia</b> dan unit baru diambil. Untuk yang sudah <b>Dikembalikan</b>, hanya referensi di riwayat yang diperbaiki.</p>
       <div class="error-text" id="editItemError" role="alert"></div>
     </div>
     <div class="modal-foot">
@@ -2413,43 +2405,93 @@ function notifyReturnEmail(members){
 }
 
 let editItemMembers = [];
+let editItemTemp = [];
 
 function openItemEdit(csv){
   if (!currentUser || currentUser.role !== 'admin') return showToast('Hanya admin yang bisa mengedit aset.', 'error');
   const members = resolveMemberCsv(csv);
   if (!members.length) return;
   editItemMembers = members;
+  editItemTemp = members.map(m => ({
+    jenis: m.jenis,
+    itemId: m.jenis === 'lcd' ? m.projectorId : m.roomId,
+    loanId: m.id,
+    isNew: false
+  }));
   const first = members[0];
-  const lcdMember = members.find(m => m.jenis === 'lcd');
-  const roomMember = members.find(m => m.jenis === 'ruang');
   $('#editItemPaket').innerHTML = `Paket milik <b>${esc(first.borrowerNama || '-')}</b> · ${esc(first.borrowerKelas || '-')} · ${esc(fmtDate(first.tglPinjam))}`;
-
-  const buildOptions = (items, currentId, statusOf) => items
-    .sort((a, b) => String(a.kode).localeCompare(String(b.kode)))
-    .map(it => {
-      const isCurrent = it.id === currentId;
-      const st = statusOf(it);
-      const tag = isCurrent ? ' (terpilih)' : (st !== 'tersedia' ? ` (${st === 'dipinjam' ? 'Dipinjam' : 'Maintenance'})` : '');
-      const dis = !isCurrent && st !== 'tersedia';
-      return `<option value="${it.id}" ${isCurrent ? 'selected' : ''} ${dis ? 'disabled' : ''}>${esc(it.kode + ' - ' + it.nama + tag)}</option>`;
-    }).join('');
-
-  const lcdField = $('#editLcdField');
-  if (lcdMember){
-    lcdField.classList.remove('hidden');
-    $('#editLcdSel').innerHTML = buildOptions([...state.projectors], lcdMember.projectorId, it => it.status);
-  } else {
-    lcdField.classList.add('hidden');
-  }
-  const roomField = $('#editRoomField');
-  if (roomMember){
-    roomField.classList.remove('hidden');
-    $('#editRoomSel').innerHTML = buildOptions([...state.rooms], roomMember.roomId, it => it.status);
-  } else {
-    roomField.classList.add('hidden');
-  }
+  renderEditItemRows();
+  renderEditItemAddBtns();
   $('#editItemError').textContent = '';
   openModal('editItemModal');
+}
+
+function renderEditItemAddBtns(){
+  const el = $('#editItemAddBtns');
+  if (!el) return;
+  const hasLcd = editItemTemp.some(i => i.jenis === 'lcd');
+  const hasRoom = editItemTemp.some(i => i.jenis === 'ruang');
+  const availLcd = (state.projectors || []).filter(p => p.status === 'tersedia' && !editItemTemp.some(i => i.itemId === p.id));
+  const availRoom = (state.rooms || []).filter(r => r.status === 'tersedia' && !editItemTemp.some(i => i.itemId === r.id));
+  el.innerHTML = '';
+  if (!hasLcd && availLcd.length){
+    el.innerHTML += `<button type="button" class="btn btn-primary btn-sm" data-add-edit-item="lcd"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Tambah LCD</button>`;
+  }
+  if (!hasRoom && availRoom.length){
+    el.innerHTML += `<button type="button" class="btn btn-primary btn-sm" data-add-edit-item="ruang"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Tambah Ruangan</button>`;
+  }
+}
+
+function renderEditItemRows(){
+  const container = $('#editItemRows');
+  if (!container) return;
+  const usedIds = editItemTemp.filter(i => !i.isNew).map((i, idx) => ({id: i.itemId, idx}));
+  container.innerHTML = editItemTemp.map((it, idx) => {
+    const jenis = it.jenis;
+    const isNew = it.isNew;
+    const pool = jenis === 'lcd' ? state.projectors : state.rooms;
+    const curItem = pool.find(p => p.id === it.itemId);
+    const itemName = curItem ? (jenis === 'lcd' ? curItem.kode + ' - ' : '') + curItem.nama : '-';
+    const others = editItemTemp.filter((_, i2) => i2 !== idx).map(i => i.itemId);
+    let options = '';
+    if (!isNew){
+      options = `<option value="${it.itemId}" selected>${esc(itemName)} (saat ini)</option>`;
+    }
+    (pool || []).filter(p => p.status === 'tersedia' || p.id === it.itemId)
+      .filter(p => !others.includes(p.id))
+      .sort((a, b) => String(a.kode).localeCompare(String(b.kode)))
+      .forEach(p => {
+        if (p.id === it.itemId) return;
+        const tag = ` (${p.status === 'dipinjam' ? 'Dipinjam' : 'Maintenance'})`;
+        const dis = p.status !== 'tersedia';
+        options += `<option value="${p.id}" ${dis ? 'disabled' : ''}>${esc(p.kode + ' - ' + p.nama + tag)}</option>`;
+      });
+    return `<div class="field edit-item-row" style="margin-top:8px;padding:10px;border:1px solid var(--line);border-radius:8px;background:#FCFCFB">
+      <label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:.85rem">
+        ${jenis === 'lcd' ? 'LCD' : 'Ruang'} ${isNew ? '<span style="font-size:.7rem;color:var(--muted)">(baru)</span>' : ''}
+      </label>
+      <select class="plain-input" id="editItemSel-${idx}" style="width:100%;font-size:.78rem;padding:6px 8px">
+        <option value="">-- Pilih ${jenis === 'lcd' ? 'LCD' : 'Ruangan'} --</option>
+        ${options}
+      </select>
+      <button type="button" class="mini-btn danger" data-remove-edit-item="${idx}" style="margin-top:6px">× Hapus Item</button>
+    </div>`;
+  }).join('');
+}
+
+function addEditItem(jenis){
+  const pool = jenis === 'lcd' ? state.projectors : state.rooms;
+  const avail = pool.filter(p => p.status === 'tersedia' && !editItemTemp.some(i => i.itemId === p.id));
+  if (!avail.length) return showToast('Tidak ada ' + (jenis === 'lcd' ? 'LCD' : 'ruangan') + ' tersedia.', 'error');
+  editItemTemp.push({ jenis: jenis, itemId: avail[0].id, loanId: null, isNew: true });
+  renderEditItemRows();
+  renderEditItemAddBtns();
+}
+
+function removeEditItem(idx){
+  editItemTemp.splice(idx, 1);
+  renderEditItemRows();
+  renderEditItemAddBtns();
 }
 
 async function saveItemEdit(){
@@ -2457,52 +2499,70 @@ async function saveItemEdit(){
   const btn = $('#btnSaveItemEdit');
   const errEl = $('#editItemError');
   errEl.textContent = '';
-  const members = editItemMembers;
-  if (!members.length) return closeModal('editItemModal');
-  const lcdMember  = members.find(m => m.jenis === 'lcd');
-  const roomMember = members.find(m => m.jenis === 'ruang');
-  const newLcdId   = lcdMember  ? $('#editLcdSel').value  : null;
-  const newRoomId  = roomMember ? $('#editRoomSel').value : null;
-  const lcdChanged  = lcdMember  && newLcdId  !== lcdMember.projectorId;
-  const roomChanged = roomMember && newRoomId !== roomMember.roomId;
-  if (!lcdChanged && !roomChanged){
-    showToast('Tidak ada perubahan.', 'info');
+  if (!editItemTemp || !editItemTemp.length){
+    showToast('Tidak ada item.', 'info');
     return closeModal('editItemModal');
   }
+  // sinkronkan pilihan dari dropdown per baris
+  for (let i = 0; i < editItemTemp.length; i++){
+    const sel = $('#editItemSel-' + i);
+    if (sel && sel.value) editItemTemp[i].itemId = sel.value;
+  }
+  editItemTemp = editItemTemp.filter(it => it.itemId);
+  if (!editItemTemp.length){
+    showToast('Pilih minimal satu item.', 'error');
+    return;
+  }
+  const first = editItemMembers[0];
+  const borrower = {
+    userId: first.userId,
+    borrowerNama: first.borrowerNama,
+    borrowerTipe: first.borrowerTipe,
+    borrowerNim: first.borrowerNim,
+    borrowerNip: first.borrowerNip,
+    borrowerKelas: first.borrowerKelas,
+    mataKuliah: first.mataKuliah
+  };
+  const tglPinjam = first.tglPinjam;
   btn.disabled = true;
   try {
     await runTransaction(db, async (tx) => {
-      let lcdNew = null, roomNew = null;
-      if (lcdChanged){
-        lcdNew = await tx.get(doc(db, 'projectors', newLcdId));
-        if (!lcdNew.exists()) throw new Error('UNIT_GONE');
-        if (lcdMember.status !== 'dikembalikan' && lcdNew.data().status !== 'tersedia') throw new Error('UNIT_TAKEN');
-      }
-      if (roomChanged){
-        roomNew = await tx.get(doc(db, 'rooms', newRoomId));
-        if (!roomNew.exists()) throw new Error('ROOM_GONE');
-        if (roomMember.status !== 'dikembalikan' && roomNew.data().status !== 'tersedia') throw new Error('ROOM_TAKEN');
-      }
-      if (lcdChanged){
-        if (lcdMember.status !== 'dikembalikan'){
-          tx.update(doc(db, 'projectors', lcdMember.projectorId), { status: 'tersedia' });
-          tx.update(doc(db, 'projectors', newLcdId), { status: 'dipinjam' });
+      for (const it of editItemTemp){
+        const coll = it.jenis === 'lcd' ? 'projectors' : 'rooms';
+        const loanColl = it.jenis === 'lcd' ? 'loans' : 'room_loans';
+        const idField = it.jenis === 'lcd' ? 'projectorId' : 'roomId';
+        const ref = doc(db, coll, it.itemId);
+        const snap = await tx.get(ref);
+        if (!snap.exists()) throw new Error('UNIT_GONE');
+        if (snap.data().status !== 'tersedia') throw new Error('UNIT_TAKEN');
+
+        if (it.isNew){
+          tx.update(ref, { status: 'dipinjam' });
+          tx.set(doc(collection(db, loanColl)), {
+            [idField]: it.itemId,
+            ...borrower,
+            tglPinjam,
+            tglKembali: null,
+            status: 'dipinjam'
+          });
+        } else {
+          const oldRef = doc(db, loanColl, it.loanId);
+          const oldSnap = await tx.get(oldRef);
+          if (!oldSnap.exists()) throw new Error('LOAN_GONE');
+          const oldItemId = oldSnap.data()[idField];
+          if (oldItemId !== it.itemId){
+            tx.update(doc(db, coll, oldItemId), { status: 'tersedia' });
+            tx.update(ref, { status: 'dipinjam' });
+          }
+          tx.update(oldRef, { [idField]: it.itemId });
         }
-        tx.update(doc(db, 'loans', lcdMember.id), { projectorId: newLcdId });
-      }
-      if (roomChanged){
-        if (roomMember.status !== 'dikembalikan'){
-          tx.update(doc(db, 'rooms', roomMember.roomId), { status: 'tersedia' });
-          tx.update(doc(db, 'rooms', newRoomId), { status: 'dipinjam' });
-        }
-        tx.update(doc(db, 'room_loans', roomMember.id), { roomId: newRoomId });
       }
     });
     closeModal('editItemModal');
     showToast('Aset peminjaman berhasil diperbarui.');
   } catch (err) {
     console.error(err);
-    const map = { UNIT_TAKEN: 'Pilih LCD yang masih Tersedia.', ROOM_TAKEN: 'Pilih Ruang yang masih Tersedia.', UNIT_GONE: 'LCD sudah tidak ada.', ROOM_GONE: 'Ruangan sudah tidak ada.' };
+    const map = { UNIT_TAKEN: 'Pilih item yang masih Tersedia.', UNIT_GONE: 'Item sudah tidak ada.', LOAN_GONE: 'Data pinjaman tidak ditemukan.' };
     errEl.textContent = (err && map[err.message]) ? map[err.message] : 'Gagal menyimpan. Coba lagi.';
   } finally {
     btn.disabled = false;
@@ -2736,7 +2796,7 @@ function renderAll(){
   if (currentUser.role === 'admin'){ renderReport(); renderUsers(); renderRuangData(); }
   renderNotifBanner();
   updateBellBadge();
-  if (currentUser) checkOverdueAutoLock();
+  if (currentUser) checkOverdueAutoLock().catch(() => {});
 }
 
 /* =====================================================================
@@ -3442,6 +3502,10 @@ document.addEventListener('click', e => {
   if (delUser) return deleteUser(delUser.dataset.deleteUser);
   const closeBtn = e.target.closest('[data-close-modal]');
   if (closeBtn) return closeModal(closeBtn.dataset.closeModal);
+  const addEdit = e.target.closest('[data-add-edit-item]');
+  if (addEdit){ addEditItem(addEdit.dataset.addEditItem); return; }
+  const remEdit = e.target.closest('[data-remove-edit-item]');
+  if (remEdit){ removeEditItem(Number(remEdit.dataset.removeEditItem)); return; }
 });
 
 // peminjaman paket (satu formulir: LCD & Ruang)
@@ -3545,7 +3609,7 @@ async function handlePaketSubmit(e){
       }
     });
     showToast('Peminjaman ' + pinjamItems.length + ' item berhasil diproses. Terima kasih!');
-    await syncUserAutoLock(currentUser.id);
+    try { await syncUserAutoLock(currentUser.id); } catch (_) {}
     pinjamItems = [];
     renderPinjamItems();
     $('#formPaketPinjam').reset();
@@ -3559,7 +3623,9 @@ async function handlePaketSubmit(e){
       showToast('Item baru saja dipinjam orang lain. Pilih item lain.', 'error');
       renderPinjamItems();
     } else {
-      showToast('Gagal memproses peminjaman. Periksa koneksi kamu.', 'error');
+      const code = err && err.code ? err.code : '';
+      const msg = err && err.message ? err.message : '';
+      showToast('Gagal memproses peminjaman: ' + (code || msg || 'Periksa koneksi kamu.'), 'error');
     }
   }
 }
