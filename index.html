@@ -745,9 +745,15 @@ tbody tr:hover{background:#FCFCFA}
                   <tbody id="pinjamItemsBody"></tbody>
                 </table>
               </div>
-              <button type="button" class="btn btn-primary btn-sm" id="btnAddPinjamItem" style="width:100%;margin-top:8px">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Tambah Item
-              </button>
+              <div style="display:flex;gap:8px;margin-top:8px">
+                <select class="plain-input" id="pinjamItemJenis" style="flex:1;font-size:.78rem;padding:6px 8px">
+                  <option value="lcd">LCD</option>
+                  <option value="ruang">Ruangan</option>
+                </select>
+                <button type="button" class="btn btn-primary btn-sm" id="btnAddPinjamItem">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Tambah
+                </button>
+              </div>
             </div>
 
             <div class="modal-foot" style="padding:0;margin-top:6px">
@@ -3559,10 +3565,11 @@ async function handlePaketSubmit(e){
 }
 $('#formPaketPinjam').addEventListener('submit', handlePaketSubmit);
 $('#btnAddPinjamItem').addEventListener('click', () => {
-  const hasLcd = (state.projectors || []).some(p => p.status === 'tersedia');
-  const hasRoom = (state.rooms || []).some(r => r.status === 'tersedia');
-  if (!hasLcd && !hasRoom) return showToast('Tidak ada item yang tersedia.', 'error');
-  addPinjamItem(hasLcd ? 'lcd' : 'ruang');
+  const jenis = $('#pinjamItemJenis').value;
+  const pool = jenis === 'lcd' ? state.projectors : state.rooms;
+  if (!pool || !pool.some(p => p.status === 'tersedia' && !pinjamItems.some(i => i.itemId === p.id)))
+    return showToast('Tidak ada ' + (jenis === 'lcd' ? 'LCD' : 'ruangan') + ' yang tersedia.', 'error');
+  addPinjamItem(jenis);
 });
 document.addEventListener('click', e => {
   const rm = e.target.closest('[data-remove-pinjam-item]');
