@@ -3596,10 +3596,17 @@ async function handlePaketSubmit(e){
   };
   try {
     await runTransaction(db, async (tx) => {
+      // Fase 1: semua read dulu
+      const reads = [];
       for (const it of pinjamItems){
         const ref = doc(db, it.jenis === 'lcd' ? 'projectors' : 'rooms', it.itemId);
         const snap = await tx.get(ref);
-        if (!snap.exists() || snap.data().status !== 'tersedia') throw new Error('UNIT_TAKEN');
+        if (!snap.exists()) throw new Error('UNIT_GONE');
+        if (snap.data().status !== 'tersedia') throw new Error('UNIT_TAKEN');
+        reads.push({ it, ref, snap });
+      }
+      // Fase 2: baru semua write
+      for (const { it, ref } of reads){
         tx.update(ref, { status: 'dipinjam' });
         tx.set(doc(collection(db, it.jenis === 'lcd' ? 'loans' : 'room_loans')), {
           ...(it.jenis === 'lcd' ? { projectorId: it.itemId } : { roomId: it.itemId }),
@@ -3623,6 +3630,9 @@ async function handlePaketSubmit(e){
     console.error(err);
     if (err && err.message === 'UNIT_TAKEN'){
       showToast('Item baru saja dipinjam orang lain. Pilih item lain.', 'error');
+      renderPinjamItems();
+    } else if (err && err.message === 'UNIT_GONE'){
+      showToast('Item sudah tidak ada atau dihapus. Muat ulang halaman.', 'error');
       renderPinjamItems();
     } else {
       const code = err && err.code ? err.code : '';
