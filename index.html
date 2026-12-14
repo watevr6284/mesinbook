@@ -2530,34 +2530,52 @@ async function saveItemEdit(){
   btn.disabled = true;
   try {
     await runTransaction(db, async (tx) => {
+      // Fase 1: semua read dulu
+      const plan = [];
       for (const it of editItemTemp){
         const coll = it.jenis === 'lcd' ? 'projectors' : 'rooms';
         const loanColl = it.jenis === 'lcd' ? 'loans' : 'room_loans';
         const idField = it.jenis === 'lcd' ? 'projectorId' : 'roomId';
-        const ref = doc(db, coll, it.itemId);
-        const snap = await tx.get(ref);
-        if (!snap.exists()) throw new Error('UNIT_GONE');
-        if (snap.data().status !== 'tersedia') throw new Error('UNIT_TAKEN');
-
         if (it.isNew){
-          tx.update(ref, { status: 'dipinjam' });
-          tx.set(doc(collection(db, loanColl)), {
-            [idField]: it.itemId,
-            ...borrower,
-            tglPinjam,
-            tglKembali: null,
-            status: 'dipinjam'
-          });
+          const ref = doc(db, coll, it.itemId);
+          const snap = await tx.get(ref);
+          if (!snap.exists()) throw new Error('UNIT_GONE');
+          if (String(snap.data().status || '').trim().toLowerCase() !== 'tersedia') throw new Error('UNIT_TAKEN');
+          plan.push({ kind: 'new', it, loanColl, idField, ref });
         } else {
           const oldRef = doc(db, loanColl, it.loanId);
           const oldSnap = await tx.get(oldRef);
           if (!oldSnap.exists()) throw new Error('LOAN_GONE');
           const oldItemId = oldSnap.data()[idField];
-          if (oldItemId !== it.itemId){
-            tx.update(doc(db, coll, oldItemId), { status: 'tersedia' });
-            tx.update(ref, { status: 'dipinjam' });
+          const loanStatus = oldSnap.data().status;
+          const changed = oldItemId !== it.itemId;
+          let ref = null;
+          if (changed){
+            ref = doc(db, coll, it.itemId);
+            const snap = await tx.get(ref);
+            if (!snap.exists()) throw new Error('UNIT_GONE');
+            if (loanStatus !== 'dikembalikan' && String(snap.data().status || '').trim().toLowerCase() !== 'tersedia') throw new Error('UNIT_TAKEN');
           }
-          tx.update(oldRef, { [idField]: it.itemId });
+          plan.push({ kind: 'existing', it, coll, idField, oldRef, oldItemId, changed, loanStatus, ref });
+        }
+      }
+      // Fase 2: semua write
+      for (const p of plan){
+        if (p.kind === 'new'){
+          tx.update(p.ref, { status: 'dipinjam' });
+          tx.set(doc(collection(db, p.loanColl)), {
+            [p.idField]: p.it.itemId,
+            ...borrower,
+            tglPinjam,
+            tglKembali: null,
+            status: 'dipinjam'
+          });
+        } else if (p.changed){
+          if (p.loanStatus !== 'dikembalikan'){
+            tx.update(doc(db, p.coll, p.oldItemId), { status: 'tersedia' });
+            tx.update(p.ref, { status: 'dipinjam' });
+          }
+          tx.update(p.oldRef, { [p.idField]: p.it.itemId });
         }
       }
     });
@@ -2566,7 +2584,7 @@ async function saveItemEdit(){
   } catch (err) {
     console.error(err);
     const map = { UNIT_TAKEN: 'Pilih item yang masih Tersedia.', UNIT_GONE: 'Item sudah tidak ada.', LOAN_GONE: 'Data pinjaman tidak ditemukan.' };
-    errEl.textContent = (err && map[err.message]) ? map[err.message] : 'Gagal menyimpan. Coba lagi.';
+    errEl.textContent = (err && map[err.message]) ? map[err.message] : 'Gagal menyimpan. Coba lagi. (' + (err && err.code ? err.code : '') + ') ' + (err && err.message ? err.message : '');
   } finally {
     btn.disabled = false;
   }
