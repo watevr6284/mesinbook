@@ -2437,15 +2437,13 @@ function openItemEdit(csv){
 function renderEditItemAddBtns(){
   const el = $('#editItemAddBtns');
   if (!el) return;
-  const hasLcd = editItemTemp.some(i => i.jenis === 'lcd');
-  const hasRoom = editItemTemp.some(i => i.jenis === 'ruang');
   const availLcd = (state.projectors || []).filter(p => p.status === 'tersedia' && !editItemTemp.some(i => i.itemId === p.id));
   const availRoom = (state.rooms || []).filter(r => r.status === 'tersedia' && !editItemTemp.some(i => i.itemId === r.id));
   el.innerHTML = '';
-  if (!hasLcd && availLcd.length){
+  if (availLcd.length){
     el.innerHTML += `<button type="button" class="btn btn-primary btn-sm" data-add-edit-item="lcd"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Tambah LCD</button>`;
   }
-  if (!hasRoom && availRoom.length){
+  if (availRoom.length){
     el.innerHTML += `<button type="button" class="btn btn-primary btn-sm" data-add-edit-item="ruang"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Tambah Ruangan</button>`;
   }
 }
