@@ -521,7 +521,7 @@ tbody tr:hover{background:#FCFCFA}
 
     <div class="hero-foot">
       <span>&copy; 2026 MESINBOOK · Teknik Mesin</span>
-      <span>Inventaris tersinkron <code>Cloud Firestore</code></span>
+      <span>Inventaris tersinkron <code>Supabase</code></span>
     </div>
   </div>
 
@@ -530,7 +530,7 @@ tbody tr:hover{background:#FCFCFA}
     <div class="auth-card">
       <div class="notice-banner danger hidden" id="configWarning" style="margin-bottom:14px" role="alert">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-        <span>Firebase belum dikonfigurasi. Buka <b>firebase-config.js</b> di folder aplikasi, isi dengan config project Firebase kamu, lalu muat ulang halaman ini.</span>
+        <span>Supabase belum dikonfigurasi. Buka <b>supabase-config.js</b> di folder aplikasi, isi dengan URL &amp; anon key project Supabase kamu, lalu muat ulang halaman ini.</span>
       </div>
       <h2 id="authTitle">Login Admin</h2>
       <p class="sub" id="authSub">Masuk dengan akun kelas (Mahasiswa) atau akun Admin.</p>
@@ -1013,10 +1013,6 @@ tbody tr:hover{background:#FCFCFA}
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2"/><circle cx="9.5" cy="7.5" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
             Tambah Pengguna
           </button>
-          <button class="btn btn-ghost" id="btnExportDataJson" title="Unduh semua data (users, item, pinjaman, notifikasi) sebagai JSON untuk migrasi">
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-            Export Data JSON
-          </button>
         </div>
         <div class="table-wrap"><div class="table-scroll">
           <table class="table-compact" aria-label="Daftar akun terdaftar">
@@ -1362,27 +1358,39 @@ tbody tr:hover{background:#FCFCFA}
 <script type="module">
 'use strict';
 /* =====================================================================
-   MESINBOOK — Versi WEB (Firebase: Authentication + Cloud Firestore)
+   MESINBOOK — Versi WEB (Supabase: Auth + PostgreSQL + Realtime)
    Semua perangkat melihat data yang sama. Semua operasi lewat server.
-   Sekali setup: isi config di firebase-config.js (lihat README-WEB.md).
+   Sekali setup: isi config di supabase-config.js (lihat README-SUPABASE.md).
    ===================================================================== */
-import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
-import {
-  getAuth, onAuthStateChanged, signInWithEmailAndPassword,
-  createUserWithEmailAndPassword, signOut, updatePassword,
-  sendEmailVerification, sendPasswordResetEmail
-} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import {
-  getFirestore, collection, doc, getDoc, setDoc, addDoc, query, where, getDocs,
-  updateDoc, deleteDoc, onSnapshot, runTransaction, writeBatch
-} from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
-import { firebaseConfig } from './firebase-config.js';
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+import { supabaseConfig } from './supabase-config.js';
 
-const firebaseApp = initializeApp(firebaseConfig);
-const auth = getAuth(firebaseApp);
-const db = getFirestore(firebaseApp);
-const isConfigured = () => firebaseConfig.apiKey && !String(firebaseConfig.apiKey).includes('ISI_');
-const secondaryAuth = () => getAuth(initializeApp(firebaseConfig, 'secondary-' + Date.now()));
+const supabase = createClient(supabaseConfig.url, supabaseConfig.anonKey);
+const SUPABASE_URL = supabaseConfig.url;
+const SUPABASE_ANON_KEY = supabaseConfig.anonKey;
+const isConfigured = () => supabaseConfig.url && !String(supabaseConfig.url).includes('PROJECT_REF') && supabaseConfig.anonKey && !String(supabaseConfig.anonKey).includes('ISI_');
+const secondaryClient = () => createClient(supabaseConfig.url, supabaseConfig.anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
+let currentAuthUser = null;
+
+/* ---------- adapter baris Postgres -> bentuk objek lama (dipakai UI) ---------- */
+const normStatus = v => String(v || '').trim().toLowerCase();
+const mapUser = r => r ? ({ id: r.id, nama: r.nama, username: r.username, email: r.email, tipe: r.tipe, nim: r.nim, kelas: r.kelas, nip: r.nip, role: r.role, isLocked: r.is_locked === true, autoLocked: r.auto_locked === true, createdAt: r.created_at }) : null;
+const mapProjector = r => ({ ...r, id: r.id, kode: r.kode, nama: r.nama, status: normStatus(r.status), createdAt: r.created_at });
+const mapRoom = r => ({ ...r, id: r.id, kode: r.kode, nama: r.nama, kapasitas: r.kapasitas, status: normStatus(r.status), createdAt: r.created_at });
+const mapLoanFields = r => ({ id: r.id, userId: r.user_id, borrowerNama: r.borrower_nama, borrowerTipe: r.borrower_tipe, borrowerNim: r.borrower_nim, borrowerNip: r.borrower_nip, borrowerKelas: r.borrower_kelas, mataKuliah: r.mata_kuliah, tglPinjam: r.tgl_pinjam, tglKembali: r.tgl_kembali, status: r.status });
+const mapLoan = r => ({ ...mapLoanFields(r), projectorId: r.projector_id, jenis: 'lcd' });
+const mapRoomLoan = r => ({ ...mapLoanFields(r), roomId: r.room_id, jenis: 'ruang' });
+const mapNotification = r => ({ id: r.id, userId: r.user_id, borrowerNama: r.borrower_nama, borrowerNim: r.borrower_nim, borrowerKelas: r.borrower_kelas, mataKuliah: r.mata_kuliah, paketKey: r.paket_key, items: r.items, message: r.message, createdAt: r.created_at, read: r.read === true, createdBy: r.created_by });
+
+async function rpcCall(name, args){
+  const { error } = await supabase.rpc(name, args);
+  if (error) { const e = new Error(error.message || name); e.code = error.code || ''; throw e; }
+}
+async function fetchTable(table){
+  const { data, error } = await supabase.from(table).select('*');
+  if (error) throw error;
+  return data || [];
+}
 
 const $  = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -1455,49 +1463,55 @@ const itemOf = l => l.jenis === 'ruang' ? roomById(l.roomId) : projectorById(l.p
 /* Langganan perubahan data secara live — semua perangkat tersinkron otomatis */
 function startSubscriptions(){
   stopSubscriptions();
-  unsubs.push(onSnapshot(collection(db, 'projectors'), snap => {
-    state.projectors = snap.docs.map(d => { const x = d.data(); x.status = String(x.status || '').trim().toLowerCase(); return { ...x, id: d.id }; });
-    if (currentUser) renderAll();
-  }));
-  unsubs.push(onSnapshot(collection(db, 'loans'), snap => {
-    state.loans = snap.docs.map(d => ({ ...d.data(), id: d.id, jenis: 'lcd' }));
-    if (currentUser) renderAll();
-  }));
-  unsubs.push(onSnapshot(collection(db, 'rooms'), snap => {
-    state.rooms = snap.docs.map(d => { const x = d.data(); x.status = String(x.status || '').trim().toLowerCase(); return { ...x, id: d.id }; });
-    if (currentUser) renderAll();
-  }));
-  unsubs.push(onSnapshot(collection(db, 'room_loans'), snap => {
-    state.roomLoans = snap.docs.map(d => ({ ...d.data(), id: d.id, jenis: 'ruang' }));
-    if (currentUser) renderAll();
-  }));
-  const notifRef = currentUser && currentUser.role === 'admin'
-    ? collection(db, 'notifications')
-    : query(collection(db, 'notifications'), where('userId', '==', currentUser ? currentUser.id : ''));
-  unsubs.push(onSnapshot(notifRef, snap => {
-    const sebelum = notifInit ? state.notifications.filter(n => !n.read).length : 0;
-    state.notifications = snap.docs.map(d => ({ ...d.data(), id: d.id }));
-    notifInit = true;
-    if (currentUser && currentUser.role !== 'admin'){
-      const baru = state.notifications.filter(n => !n.read).length;
-      if (baru > sebelum) showToast('Ada pengingat baru dari admin.', 'info');
-    }
-    if (currentUser) renderAll();
-  }));
+  const subscribeTable = (tableName, apply) => {
+    const refresh = async () => {
+      try { apply(await fetchTable(tableName)); } catch (e) { console.error(e); }
+      if (currentUser) renderAll();
+    };
+    refresh();
+    const ch = supabase.channel('mesinbook-' + tableName + '-' + Math.random().toString(36).slice(2))
+      .on('postgres_changes', { event: '*', schema: 'public', table: tableName }, () => refresh())
+      .subscribe();
+    unsubs.push(() => supabase.removeChannel(ch));
+  };
+  subscribeTable('projectors', rows => { state.projectors = rows.map(mapProjector); });
+  subscribeTable('loans', rows => { state.loans = rows.map(mapLoan); });
+  subscribeTable('rooms', rows => { state.rooms = rows.map(mapRoom); });
+  subscribeTable('room_loans', rows => { state.roomLoans = rows.map(mapRoomLoan); });
+  (async () => {
+    const refreshNotif = async () => {
+      try {
+        let q = supabase.from('notifications').select('*');
+        if (!(currentUser && currentUser.role === 'admin')) q = q.eq('user_id', currentUser ? currentUser.id : '');
+        const { data, error } = await q;
+        if (error) throw error;
+        const sebelum = notifInit ? state.notifications.filter(n => !n.read).length : 0;
+        state.notifications = (data || []).map(mapNotification);
+        notifInit = true;
+        if (currentUser && currentUser.role !== 'admin'){
+          const baru = state.notifications.filter(n => !n.read).length;
+          if (baru > sebelum) showToast('Ada pengingat baru dari admin.', 'info');
+        }
+      } catch (e) { console.error(e); }
+      if (currentUser) renderAll();
+    };
+    await refreshNotif();
+    const ch = supabase.channel('mesinbook-notif-' + Math.random().toString(36).slice(2))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, () => refreshNotif())
+      .subscribe();
+    unsubs.push(() => supabase.removeChannel(ch));
+  })();
   if (currentUser && currentUser.role === 'admin'){
-    unsubs.push(onSnapshot(collection(db, 'users'), snap => {
-      state.users = snap.docs.map(d => ({ ...d.data(), id: d.id }));
-      if (currentUser){
-        const me = state.users.find(u => u.id === currentUser.id);
-        if (me) Object.assign(currentUser, me);
-        renderAll();
-      }
-    }));
+    subscribeTable('users', rows => {
+      state.users = rows.map(mapUser);
+      const me = state.users.find(u => u.id === currentUser.id);
+      if (me) Object.assign(currentUser, me);
+    });
   } else {
     state.users = [];
   }
 }
-function stopSubscriptions(){ unsubs.forEach(u => u()); unsubs = []; notifInit = false; state.notifications = []; }
+function stopSubscriptions(){ unsubs.forEach(u => { try { u(); } catch (e) {} }); unsubs = []; notifInit = false; state.notifications = []; }
 
 /* ---------- helper transaksi ---------- */
 const visibleLoans = () => [...state.loans];
@@ -1549,14 +1563,13 @@ function switchAuthTab(tab){
 }
 
 function firebaseErrorMessage(err){
-  const code = err && err.code ? String(err.code) : '';
-  if (code.includes('auth/invalid-credential') || code.includes('auth/wrong-password') || code.includes('auth/user-not-found'))
-    return 'Username atau password salah. Coba lagi.';
-  if (code.includes('auth/invalid-email')) return 'Username tidak valid.';
-  if (code.includes('auth/email-already-in-use')) return 'Email sudah terdaftar. Pakai email lain atau masuk dengan akun itu.';
-  if (code.includes('auth/weak-password')) return 'Password terlalu lemah. Minimal 6 karakter.';
-  if (code.includes('auth/too-many-requests')) return 'Terlalu banyak percobaan. Coba lagi beberapa menit lagi.';
-  if (code.includes('auth/network-request-failed')) return 'Tidak ada koneksi internet. Periksa jaringan kamu.';
+  const msg = String((err && err.message) || '').toLowerCase();
+  if (msg.includes('invalid login credentials')) return 'Username atau password salah. Coba lagi.';
+  if (msg.includes('email address') && msg.includes('invalid')) return 'Username tidak valid.';
+  if (msg.includes('already registered') || msg.includes('already exists')) return 'Email sudah terdaftar. Pakai email lain atau masuk dengan akun itu.';
+  if (msg.includes('password') && (msg.includes('short') || msg.includes('weak') || msg.includes('at least'))) return 'Password terlalu lemah. Minimal 6 karakter.';
+  if (msg.includes('rate limit') || msg.includes('too many')) return 'Terlalu banyak percobaan. Coba lagi beberapa menit lagi.';
+  if (msg.includes('fetch') || msg.includes('network')) return 'Tidak ada koneksi internet. Periksa jaringan kamu.';
   return 'Terjadi kesalahan. Coba lagi sebentar.';
 }
 
@@ -1571,14 +1584,14 @@ async function handleLogin(e){
   btn.disabled = true;
   try {
     // cari email untuk username ini (username -> email)
-    const nameSnap = await getDoc(doc(db, 'usernames', username));
-    if (!nameSnap.exists()){
+    const { data: nameRow, error: nameErr } = await supabase.from('usernames').select('email').eq('username', username).maybeSingle();
+    if (nameErr || !nameRow){
       errorEl.textContent = 'Username atau password salah. Coba lagi.';
       return;
     }
-    const email = nameSnap.data().email;
-    await signInWithEmailAndPassword(auth, email, password);
-    // onAuthStateChanged yang menangani masuk ke aplikasi
+    const { error: signErr } = await supabase.auth.signInWithPassword({ email: nameRow.email, password });
+    if (signErr) throw signErr;
+    // onAuthStateChange yang menangani masuk ke aplikasi
   } catch (err) {
     errorEl.textContent = firebaseErrorMessage(err);
     $('#loginPassword').value = '';
@@ -1598,7 +1611,8 @@ async function handleReset(e){
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return (errorEl.textContent = 'Format email tidak valid.');
   btn.disabled = true;
   try {
-    await sendPasswordResetEmail(auth, email);
+    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + window.location.pathname });
+    if (error) throw error;
     showToast('Kalau email terdaftar, link reset password sudah dikirim. Cek inbox/spam kamu.', 'info');
     $('#formReset').reset();
     switchAuthTab('login');
@@ -1612,8 +1626,9 @@ async function handleReset(e){
 
 async function logout(){
   stopSubscriptions();
-  state = { users: [], projectors: [], loans: [], rooms: [], roomLoans: [] };
-  await signOut(auth);
+  state = { users: [], projectors: [], loans: [], rooms: [], roomLoans: [], notifications: [] };
+  currentAuthUser = null;
+  await supabase.auth.signOut();
 }
 
 function openAdminLogin(){
@@ -1818,9 +1833,7 @@ function repairProjectorStatuses(){
     'Ya, Perbaiki',
     async () => {
       try {
-        const batch = writeBatch(db);
-        orphans.forEach(p => batch.update(doc(db, 'projectors', p.id), { status: 'tersedia' }));
-        await batch.commit();
+        await rpcCall('repair_statuses', { p_jenis: 'lcd' });
         showToast(orphans.length + ' unit diperbaiki ke Tersedia.');
       } catch (err) {
         console.error(err);
@@ -1870,7 +1883,7 @@ function renderProjectors(){
 let lastOverdueCheckAt = 0;
 async function checkOverdueAutoLock(){
   const nowMs = Date.now();
-  if (nowMs - lastOverdueCheckAt < 10 * 60 * 1000) return; // throttle: hemat kuota read Firestore
+  if (nowMs - lastOverdueCheckAt < 10 * 60 * 1000) return; // throttle: hemat kuota read database
   lastOverdueCheckAt = nowMs;
   const now = new Date();
   const overdueUsers = new Set();
@@ -1883,12 +1896,10 @@ async function checkOverdueAutoLock(){
   }
   const targets = !currentUser ? [] : (currentUser.role === 'admin' ? [...overdueUsers] : (overdueUsers.has(currentUser.id) ? [currentUser.id] : []));
   for (const uid of targets){
-    const userRef = doc(db, 'users', uid);
-    const snap = await getDoc(userRef);
-    const data = snap.exists() ? snap.data() : {};
-    if (data.autoLocked !== true){
-      await updateDoc(userRef, { autoLocked: true });
-      showToast('Akun terkunci otomatis karena pinjaman melewati 24 jam.', 'warning');
+    const { data } = await supabase.from('users').select('auto_locked').eq('id', uid).maybeSingle();
+    if (!data || data.auto_locked !== true){
+      const { error } = await supabase.from('users').update({ auto_locked: true }).eq('id', uid);
+      if (!error) showToast('Akun terkunci otomatis karena pinjaman melewati 24 jam.', 'warning');
     }
   }
 }
@@ -1897,11 +1908,9 @@ async function syncUserAutoLock(uid){
   if (!uid) return;
   const active = [...state.loans, ...state.roomLoans].filter(l => l.userId === uid && l.status === 'dipinjam').length;
   if (!active) return; // tidak pernah membuka kunci otomatis
-  const userRef = doc(db, 'users', uid);
-  const snap = await getDoc(userRef);
-  const data = snap.exists() ? snap.data() : {};
-  if (data.autoLocked === true) return; // sudah terkunci, jaga isLocked (manual admin) utuh
-  await updateDoc(userRef, { autoLocked: true });
+  const { data } = await supabase.from('users').select('auto_locked').eq('id', uid).maybeSingle();
+  if (data && data.auto_locked === true) return; // sudah terkunci, jaga is_locked (manual admin) utuh
+  await supabase.from('users').update({ auto_locked: true }).eq('id', uid);
 }
 
 function renderLoanCounts(){
@@ -1973,14 +1982,7 @@ async function editMataKuliah(key){
   const value = baru.trim().toUpperCase();
   const members = group.anggota;
   try {
-    await runTransaction(db, async (tx) => {
-      for (const m of members){
-        const ref = doc(db, m.jenis === 'ruang' ? 'room_loans' : 'loans', m.id);
-        const snap = await tx.get(ref);
-        if (!snap.exists()) throw new Error('NOT_FOUND');
-        tx.update(ref, { mataKuliah: value });
-      }
-    });
+    await rpcCall('edit_mata_kuliah', { p_members: members.map(m => ({ jenis: m.jenis, id: m.id })), p_mata_kuliah: value });
     showToast('Mata Kuliah/Kegiatan diperbarui.');
   } catch (err){
     console.error(err);
@@ -2168,6 +2170,7 @@ function renderUsers(){
         <td>${fmtDate(u.createdAt)}</td>
         <td><div class="row-actions">
           <button class="mini-btn" data-edit-user="${u.id}"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.83 2.83 0 0 1 4 4L8 20l-5 1 1-5Z"/></svg>Edit</button>
+          <button class="mini-btn" data-reset-password="${u.id}" title="Reset password"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="9" r="2"/></svg>Reset Password</button>
           ${u.id === currentUser.id
             ? '<span style="color:var(--muted);font-size:.75rem">Akun kamu</span>'
             : (u.role === 'admin' && state.users.filter(x => x.role === 'admin').length <= 1
@@ -2266,9 +2269,7 @@ function repairRoomStatuses(){
     'Ya, Perbaiki',
     async () => {
       try {
-        const batch = writeBatch(db);
-        orphans.forEach(r => batch.update(doc(db, 'rooms', r.id), { status: 'tersedia' }));
-        await batch.commit();
+        await rpcCall('repair_statuses', { p_jenis: 'ruang' });
         showToast(orphans.length + ' ruang diperbaiki ke Tersedia.');
       } catch (err) {
         console.error(err);
@@ -2344,10 +2345,10 @@ async function handleRoomSubmit(e){
 
   try {
     if (id){
-      await updateDoc(doc(db, 'rooms', id), { kode, nama, kapasitas, status });
+      const { error } = await supabase.from('rooms').update({ kode, nama, kapasitas, status }).eq('id', id); if (error) throw error;
       showToast(`Ruangan ${kode} berhasil diperbarui.`);
     } else {
-      await addDoc(collection(db, 'rooms'), { kode, nama, kapasitas, status, createdAt: todayISO() });
+      const { error } = await supabase.from('rooms').insert({ id: crypto.randomUUID(), kode, nama, kapasitas, status, created_at: todayISO() }); if (error) throw error;
       showToast(`Ruangan ${kode} berhasil ditambahkan.`);
     }
     closeModal('roomModal');
@@ -2367,7 +2368,7 @@ function deleteRoom(id){
     'Ya, Hapus',
     async () => {
       try {
-        await deleteDoc(doc(db, 'rooms', id));
+        const { error } = await supabase.from('rooms').delete().eq('id', id); if (error) throw error;
         showToast(`Ruangan ${r.kode} dihapus.`);
       } catch (err) {
         console.error(err);
@@ -2541,56 +2542,13 @@ async function saveItemEdit(){
   const tglPinjam = first.tglPinjam;
   btn.disabled = true;
   try {
-    await runTransaction(db, async (tx) => {
-      // Fase 1: semua read dulu
-      const plan = [];
-      for (const it of editItemTemp){
-        const coll = it.jenis === 'lcd' ? 'projectors' : 'rooms';
-        const loanColl = it.jenis === 'lcd' ? 'loans' : 'room_loans';
-        const idField = it.jenis === 'lcd' ? 'projectorId' : 'roomId';
-        if (it.isNew){
-          const ref = doc(db, coll, it.itemId);
-          const snap = await tx.get(ref);
-          if (!snap.exists()) throw new Error('UNIT_GONE');
-          if (String(snap.data().status || '').trim().toLowerCase() !== 'tersedia') throw new Error('UNIT_TAKEN');
-          plan.push({ kind: 'new', it, loanColl, idField, ref });
-        } else {
-          const oldRef = doc(db, loanColl, it.loanId);
-          const oldSnap = await tx.get(oldRef);
-          if (!oldSnap.exists()) throw new Error('LOAN_GONE');
-          const oldItemId = oldSnap.data()[idField];
-          const loanStatus = oldSnap.data().status;
-          const changed = oldItemId !== it.itemId;
-          let ref = null;
-          if (changed){
-            ref = doc(db, coll, it.itemId);
-            const snap = await tx.get(ref);
-            if (!snap.exists()) throw new Error('UNIT_GONE');
-            if (loanStatus !== 'dikembalikan' && String(snap.data().status || '').trim().toLowerCase() !== 'tersedia') throw new Error('UNIT_TAKEN');
-          }
-          plan.push({ kind: 'existing', it, coll, idField, oldRef, oldItemId, changed, loanStatus, ref });
-        }
-      }
-      // Fase 2: semua write
-      for (const p of plan){
-        if (p.kind === 'new'){
-          tx.update(p.ref, { status: 'dipinjam' });
-          tx.set(doc(collection(db, p.loanColl)), {
-            [p.idField]: p.it.itemId,
-            ...borrower,
-            tglPinjam,
-            tglKembali: null,
-            status: 'dipinjam'
-          });
-        } else if (p.changed){
-          if (p.loanStatus !== 'dikembalikan'){
-            tx.update(doc(db, p.coll, p.oldItemId), { status: 'tersedia' });
-            tx.update(p.ref, { status: 'dipinjam' });
-          }
-          tx.update(p.oldRef, { [p.idField]: p.it.itemId });
-        }
-      }
+    const planItems = editItemTemp.map(it => {
+      if (it.isNew) return { jenis: it.jenis, itemId: it.itemId, loanId: null, oldItemId: null, isNew: true, changed: true, loanStatus: 'dipinjam' };
+      const loan = it.jenis === 'lcd' ? state.loans.find(l => l.id === it.loanId) : state.roomLoans.find(l => l.id === it.loanId);
+      const oldItemId = loan ? (it.jenis === 'lcd' ? loan.projectorId : loan.roomId) : it.itemId;
+      return { jenis: it.jenis, itemId: it.itemId, loanId: it.loanId, oldItemId, isNew: false, changed: oldItemId !== it.itemId, loanStatus: loan ? loan.status : 'dipinjam' };
     });
+    await rpcCall('save_item_edit', { p_items: planItems, p_borrower: borrower, p_tgl_pinjam: tglPinjam });
     closeModal('editItemModal');
     showToast('Aset peminjaman berhasil diperbarui.');
   } catch (err) {
@@ -2616,17 +2574,7 @@ function submitReturn(members){
     async () => {
       const tgl = nowLocalValue();
       try {
-        await runTransaction(db, async (tx) => {
-          const refs = members.map(m => doc(db, m.jenis === 'ruang' ? 'room_loans' : 'loans', m.id));
-          const snaps = [];
-          for (const ref of refs) snaps.push(await tx.get(ref));
-          snaps.forEach(snap => {
-            if (!snap.exists() || snap.data().status !== 'dipinjam') throw new Error('NOT_ACTIVE');
-          });
-          snaps.forEach(snap => {
-            tx.update(snap.ref, { status: 'menunggu_verifikasi', tglKembali: tgl });
-          });
-        });
+        await rpcCall('submit_return', { p_members: members.map(m => ({ jenis: m.jenis, id: m.id })), p_tgl_kembali: tgl });
         showToast('Pengembalian terkirim. Menunggu verifikasi admin.');
         notifyReturnEmail(members);
       } catch (err) {
@@ -2649,13 +2597,7 @@ function verifyReturn(members){
     'Ya, Verifikasi',
     async () => {
       try {
-        const batch = writeBatch(db);
-        for (const m of members){
-          batch.update(doc(db, m.jenis === 'ruang' ? 'room_loans' : 'loans', m.id), { status: 'dikembalikan' });
-          if (m.jenis === 'ruang' && m.roomId) batch.update(doc(db, 'rooms', m.roomId), { status: 'tersedia' });
-          if (m.jenis !== 'ruang' && m.projectorId) batch.update(doc(db, 'projectors', m.projectorId), { status: 'tersedia' });
-        }
-        await batch.commit();
+        await rpcCall('verify_return', { p_members: members.map(m => ({ jenis: m.jenis, id: m.id })) });
         showToast('Pengembalian diverifikasi. Unit kembali tersedia.');
       } catch (err) {
         console.error(err);
@@ -2673,11 +2615,7 @@ function rejectReturn(members){
     'Ya, Tolak',
     async () => {
       try {
-        const batch = writeBatch(db);
-        for (const m of members){
-          batch.update(doc(db, m.jenis === 'ruang' ? 'room_loans' : 'loans', m.id), { status: 'dipinjam', tglKembali: null });
-        }
-        await batch.commit();
+        await rpcCall('reject_return', { p_members: members.map(m => ({ jenis: m.jenis, id: m.id })) });
         showToast('Pengembalian ditolak.');
       } catch (err) {
         console.error(err);
@@ -2696,13 +2634,7 @@ function returnRoomLoan(loanId){
 
   openConfirm('Pengembalian Ruangan', pesan, 'Ya, Kembalikan', async () => {
     try {
-      await runTransaction(db, async (tx) => {
-        const lRef = doc(db, 'room_loans', loanId);
-        const snap = await tx.get(lRef);
-        if (!snap.exists() || snap.data().status !== 'dipinjam') throw new Error('NOT_ACTIVE');
-        tx.update(lRef, { status: 'dikembalikan', tglKembali: nowLocalValue() });
-        tx.update(doc(db, 'rooms', loan.roomId), { status: 'tersedia' });
-      });
+      await rpcCall('return_package_admin', { p_members: [{ jenis: 'ruang', id: loanId }], p_tgl_kembali: nowLocalValue() });
       showToast('Ruangan berhasil dikembalikan. Terima kasih!');
     } catch (err) {
       console.error(err);
@@ -2768,11 +2700,11 @@ async function markNotifsRead(){
   const unread = (state.notifications || []).filter(n => !n.read && n.userId === currentUser.id);
   if (!unread.length) return;
   try {
-    for (const n of unread) await updateDoc(doc(db, 'notifications', n.id), { read: true });
+    for (const n of unread) { const { error } = await supabase.from('notifications').update({ read: true }).eq('id', n.id); if (error) throw error; }
     showToast('Pengingat ditandai sudah dibaca.');
   } catch (err){
     console.error(err);
-    showToast('Gagal menandai pengingat. Periksa hak akses Firestore.', 'error');
+    showToast('Gagal menandai pengingat. Periksa hak akses Supabase.', 'error');
   }
 }
 
@@ -2786,19 +2718,20 @@ async function sendReminder(key){
   const items = [group.lcdText !== '-' ? 'LCD: ' + group.lcdText : '', group.ruangText !== '-' ? 'Ruang: ' + group.ruangText : ''].filter(Boolean).join(' | ');
   const message = 'Pengingat dari admin: segera kembalikan ' + items + ' yang dipinjam tanggal ' + fmtDate(group.tglPinjam) + '. Terima kasih.';
   try {
-    await addDoc(collection(db, 'notifications'), {
-      userId,
-      borrowerNama: group.borrowerNama || '',
-      borrowerNim: group.borrowerNim || '',
-      borrowerKelas: group.borrowerKelas || '',
-      mataKuliah: group.mataKuliah || '',
-      paketKey: key,
+    const { error } = await supabase.from('notifications').insert({
+      user_id: userId,
+      borrower_nama: group.borrowerNama || '',
+      borrower_nim: group.borrowerNim || '',
+      borrower_kelas: group.borrowerKelas || '',
+      mata_kuliah: group.mataKuliah || '',
+      paket_key: key,
       items,
       message,
-      createdAt: nowLocalValue(),
+      created_at: nowLocalValue(),
       read: false,
-      createdBy: currentUser.id
+      created_by: currentUser.id
     });
+    if (error) throw error;
     showToast('Pengingat terkirim ke akun ' + (group.borrowerNama || 'peminjam') + '.');
   } catch (err){
     console.error(err);
@@ -2869,10 +2802,10 @@ async function handleProjectorSubmit(e){
 
   try {
     if (id){
-      await updateDoc(doc(db, 'projectors', id), { kode, nama, status });
+      const { error } = await supabase.from('projectors').update({ kode, nama, status }).eq('id', id); if (error) throw error;
       showToast(`Unit ${kode} berhasil diperbarui.`);
     } else {
-      await addDoc(collection(db, 'projectors'), { kode, nama, status });
+      const { error } = await supabase.from('projectors').insert({ id: crypto.randomUUID(), kode, nama, status }); if (error) throw error;
       showToast(`Unit ${kode} berhasil ditambahkan.`);
     }
     closeModal('projectorModal');
@@ -2892,7 +2825,7 @@ function deleteProjector(id){
     'Ya, Hapus',
     async () => {
       try {
-        await deleteDoc(doc(db, 'projectors', id));
+        const { error } = await supabase.from('projectors').delete().eq('id', id); if (error) throw error;
         showToast(`Unit ${p.kode} dihapus.`);
       } catch (err) {
         console.error(err);
@@ -2919,20 +2852,7 @@ async function returnPaketAdmin(csv){
   openConfirm('Pengembalian', `Konfirmasi pengembalian berikut?<br><b>${items}</b><br>Unit akan kembali berstatus <b>Tersedia</b>.<br>Waktu pengembalian: <b>${waktu}</b>`, 'Ya, Kembalikan', async () => {
     const tgl = nowLocalValue();
     try {
-      await runTransaction(db, async (tx) => {
-        const refs = members.map(m => doc(db, m.jenis === 'ruang' ? 'room_loans' : 'loans', m.id));
-        const snaps = [];
-        for (const ref of refs) snaps.push(await tx.get(ref));
-        snaps.forEach(snap => {
-          if (!snap.exists() || snap.data().status !== 'dipinjam') throw new Error('NOT_ACTIVE');
-        });
-        snaps.forEach((snap, i) => {
-          const m = members[i];
-          tx.update(snap.ref, { status: 'dikembalikan', tglKembali: tgl });
-          if (m.jenis === 'ruang') tx.update(doc(db, 'rooms', m.roomId), { status: 'tersedia' });
-          else tx.update(doc(db, 'projectors', m.projectorId), { status: 'tersedia' });
-        });
-      });
+      await rpcCall('return_package_admin', { p_members: members.map(m => ({ jenis: m.jenis, id: m.id })), p_tgl_kembali: tgl });
       showToast('Unit berhasil dikembalikan. Terima kasih!');
     } catch (err) {
       console.error(err);
@@ -2951,13 +2871,7 @@ function returnLoan(loanId){
 
   openConfirm('Pengembalian Proyektor', pesan, 'Ya, Kembalikan', async () => {
     try {
-      await runTransaction(db, async (tx) => {
-        const lRef = doc(db, 'loans', loanId);
-        const snap = await tx.get(lRef);
-        if (!snap.exists() || snap.data().status !== 'dipinjam') throw new Error('NOT_ACTIVE');
-        tx.update(lRef, { status: 'dikembalikan', tglKembali: nowLocalValue() });
-        tx.update(doc(db, 'projectors', loan.projectorId), { status: 'tersedia' });
-      });
+      await rpcCall('return_package_admin', { p_members: [{ jenis: 'lcd', id: loanId }], p_tgl_kembali: nowLocalValue() });
       showToast('Unit berhasil dikembalikan. Terima kasih!');
     } catch (err) {
       console.error(err);
@@ -2984,19 +2898,11 @@ function deleteTransactions(members){
     'Ya, Hapus Permanen',
     async () => {
       try {
-        const batch = writeBatch(db);
-        for (const m of members){
-          batch.delete(doc(db, m.jenis === 'ruang' ? 'room_loans' : 'loans', m.id));
-          if (m.status === 'dipinjam'){
-            if (m.jenis === 'ruang' && m.roomId) batch.update(doc(db, 'rooms', m.roomId), { status: 'tersedia' });
-            if (m.jenis !== 'ruang' && m.projectorId) batch.update(doc(db, 'projectors', m.projectorId), { status: 'tersedia' });
-          }
-        }
-        await batch.commit();
+        await rpcCall('delete_transactions', { p_members: members.map(m => ({ jenis: m.jenis, id: m.id })) });
         showToast('Data transaksi berhasil dihapus.');
       } catch (err) {
         console.error(err);
-        showToast('Gagal menghapus: ' + (err && err.code ? err.code : 'error') + ' — pastikan rules Firestore terbaru sudah dipublish (izin hapus admin).', 'error');
+        showToast('Gagal menghapus: ' + (err && err.code ? err.code : 'error') + ' — pastikan RLS Supabase sudah benar (izin hapus admin).', 'error');
       }
     });
 }
@@ -3009,12 +2915,12 @@ function deleteUser(id){
     return showToast('Minimal harus ada satu akun admin di sistem.', 'error');
   openConfirm(
     'Hapus Pengguna',
-    `Hapus akun <b>${esc(u.nama)}</b> (@${esc(u.username)})?<br>Catatan: akun loginnya tidak terhapus dari Firebase Authentication (bisa dinonaktifkan lewat console), tapi profil & riwayatnya tidak bisa dipakai lagi.`,
+    `Hapus akun <b>${esc(u.nama)}</b> (@${esc(u.username)})?<br>Catatan: akun loginnya tidak terhapus dari Supabase Authentication (bisa dinonaktifkan lewat console), tapi profil & riwayatnya tidak bisa dipakai lagi.`,
     'Ya, Hapus',
     async () => {
       try {
-        await deleteDoc(doc(db, 'users', u.id));
-        await deleteDoc(doc(db, 'usernames', u.username));
+        const { error: delErr } = await supabase.from('users').delete().eq('id', u.id);
+        if (delErr) throw delErr;
         showToast(`Akun @${u.username} dihapus.`);
       } catch (err) {
         console.error(err);
@@ -3025,6 +2931,38 @@ function deleteUser(id){
 }
 
 /* toggle kolom Mahasiswa (NIM/Kelas) vs Pegawai (NIP/NIK) */
+async function resetUserPassword(userId){
+  const u = userById(userId);
+  if (!u) return;
+  if (!currentUser || currentUser.role !== 'admin') return showToast('Hanya admin yang bisa reset password.', 'error');
+  if (u.id === currentUser.id) return showToast('Kamu tidak bisa reset password sendiri lewat sini.', 'error');
+  if (u.role === 'admin' && state.users.filter(x => x.role === 'admin').length <= 1)
+    return showToast('Minimal harus ada satu akun admin di sistem.', 'error');
+
+  const newPassword = prompt(`Masukkan password baru untuk @${u.username}:`);
+  if (!newPassword) return;
+  if (newPassword.length < 6) return showToast('Password minimal 6 karakter.', 'error');
+
+  openConfirm('Reset Password', `Reset password untuk <b>${esc(u.nama)}</b> (@${esc(u.username)})?<br>Password baru akan menjadi: <b>${esc(newPassword)}</b><br>Berikan password baru ini kepada pemilik akun.`, 'Ya, Reset', async () => {
+    try {
+      const resp = await fetch(`${SUPABASE_URL}/functions/v1/reset-user-password`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${SUPABASE_ANON_KEY}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ userId: u.id, newPassword })
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || 'Gagal reset password');
+      showToast(`Password @${u.username} berhasil direset.`);
+    } catch (err) {
+      console.error(err);
+      showToast('Gagal mereset password. Coba lagi.', 'error');
+    }
+  });
+}
+
 function applyTipeVisibility(prefix){
   const tipeEl = $('#' + prefix + 'Tipe');
   if (!tipeEl) return;
@@ -3038,7 +2976,7 @@ function applyTipeVisibility(prefix){
    ===================================================================== */
 function openAccountModal(){
   $('#accUsername').value = currentUser.username;
-  $('#accEmail').value = currentUser.email || (auth.currentUser && auth.currentUser.email) || '';
+  $('#accEmail').value = currentUser.email || (currentAuthUser && currentAuthUser.email) || '';
   $('#accNama').value = currentUser.nama;
   $('#accTipe').value = currentUser.tipe || 'mahasiswa';
   $('#accNim').value = currentUser.nim || '';
@@ -3073,7 +3011,8 @@ async function handleAccountSubmit(e){
     : { nama, tipe, nim, kelas, nip: '' };
 
   try {
-    await updateDoc(doc(db, 'users', currentUser.id), data);
+    const { error: accErr } = await supabase.from('users').update(data).eq('id', currentUser.id);
+    if (accErr) throw accErr;
     currentUser.nama = nama;
     currentUser.tipe = tipe;
     currentUser.nim = data.nim;
@@ -3081,7 +3020,8 @@ async function handleAccountSubmit(e){
     currentUser.nip = data.nip;
 
     if (password){
-      await updatePassword(auth.currentUser, password);
+      const { error: pwErr } = await supabase.auth.updateUser({ password });
+      if (pwErr) throw pwErr;
     }
 
     // segarkan chip di topbar
@@ -3176,8 +3116,8 @@ async function handleUserSubmit(e){
       if (u.role === 'admin' && role !== 'admin' && state.users.filter(x => x.role === 'admin').length <= 1)
         return fail('Minimal harus ada satu akun admin.');
       if (username !== u.username){
-        const taken = await getDoc(doc(db, 'usernames', username));
-        if (taken.exists()) return fail('Username "' + username + '" sudah dipakai. Pilih yang lain.');
+        const { data: taken } = await supabase.from('usernames').select('username').eq('username', username).maybeSingle();
+        if (taken) return fail('Username "' + username + '" sudah dipakai. Pilih yang lain.');
       }
       const extra = tipe === 'pegawai'
         ? { tipe, nim: '', kelas: '', nip }
@@ -3185,11 +3125,8 @@ async function handleUserSubmit(e){
       if (role === 'admin') Object.assign(extra, { nim: '', kelas: '', nip: '' });
       const isLocked = $('#newUserIsLocked').checked === true;
       const isAutoLocked = $('#newUserAutoLocked').checked === true;
-      await updateDoc(doc(db, 'users', u.id), { nama, username, ...extra, role, isLocked, autoLocked: isAutoLocked });
-      if (username !== u.username){
-        await setDoc(doc(db, 'usernames', username), { uid: u.id, email: u.email });
-        await deleteDoc(doc(db, 'usernames', u.username));
-      }
+      const { error: updErr } = await supabase.from('users').update({ nama, username, ...extra, role, is_locked: isLocked, auto_locked: isAutoLocked }).eq('id', u.id);
+      if (updErr) throw updErr;
       closeModal('userModal');
       showToast('Akun @' + username + ' berhasil diperbarui.');
     } catch (err) {
@@ -3205,26 +3142,25 @@ async function handleUserSubmit(e){
   $('#userModalError').textContent = '';
   btn.disabled = true;
   try {
-    const taken = await getDoc(doc(db, 'usernames', username));
-    if (taken.exists()) return fail(`Username "${username}" sudah dipakai. Pilih yang lain.`);
+    const { data: taken } = await supabase.from('usernames').select('username').eq('username', username).maybeSingle();
+    if (taken) return fail(`Username "${username}" sudah dipakai. Pilih yang lain.`);
 
-    // buat akun di aplikasi sekunder agar sesi admin yang sedang aktif tidak tergantikan
-    const sec = secondaryAuth();
-    const cred = await createUserWithEmailAndPassword(sec, email, password);
+    // buat akun di client sekunder agar sesi admin yang sedang aktif tidak tergantikan
+    const sec = secondaryClient();
+    const { data: signData, error: signErr } = await sec.auth.signUp({ email, password });
+    if (signErr) throw signErr;
+    if (!signData.user) throw new Error('Akun auth tidak dibuat.');
     const extra = tipe === 'pegawai'
       ? { tipe, nim: '', kelas: '', nip }
       : { tipe, nim, kelas, nip: '' };
     const isLocked = $('#newUserIsLocked').checked === true;
     const isAutoLocked = $('#newUserIsLocked').checked === true || $('#newUserAutoLocked').checked === true;
-    await setDoc(doc(db, 'users', cred.user.uid), { nama, username, email, ...extra, role, isLocked, autoLocked: isAutoLocked, createdAt: todayISO() });
-    await setDoc(doc(db, 'usernames', username), { uid: cred.user.uid, email });
-    if (role === 'admin') await sendEmailVerification(cred.user);
-    await signOut(sec);
+    const { error: insErr } = await supabase.from('users').insert({ id: signData.user.id, nama, username, email, ...extra, role, is_locked: isLocked, auto_locked: isAutoLocked, created_at: todayISO() });
+    if (insErr) throw insErr;
+    await sec.auth.signOut();
 
     closeModal('userModal');
-    showToast(role === 'admin'
-      ? `Akun @${username} dibuat. Link verifikasi terkirim ke ${email}.`
-      : `Akun @${username} dibuat. Bagikan username & password ke akun tersebut.`);
+    showToast(`Akun @${username} dibuat. Bagikan username & password ke akun tersebut.`);
   } catch (err) {
     console.error(err);
     fail(firebaseErrorMessage(err));
@@ -3324,11 +3260,9 @@ async function parseImportFile(file){
 }
 
 async function findUserByEmail(email){
-  const q = query(collection(db, 'users'), where('email', '==', email));
-  const snap = await getDocs(q);
-  if (snap.empty) return null;
-  const d = snap.docs[0];
-  return { id: d.id, ...d.data() };
+  const { data } = await supabase.from('users').select('*').eq('email', email).limit(1);
+  if (!data || !data.length) return null;
+  return mapUser(data[0]);
 }
 
 function importExtra(r, role){
@@ -3380,29 +3314,32 @@ async function runImport(){
     const email = `${emailLocal}@siswa.mesinbook.app`;
     try {
       // Username sudah dipakai? -> TIMPA: perbarui profil akun lama (password/email tidak berubah)
-      const taken = await getDoc(doc(db, 'usernames', r.username));
-      if (taken.exists()){
-        const uid = taken.data().uid;
-        const existing = await getDoc(doc(db, 'users', uid));
-        const oldRole = existing.exists() ? (existing.data().role || 'user') : 'user';
+      const { data: takenRow } = await supabase.from('usernames').select('uid').eq('username', r.username).maybeSingle();
+      if (takenRow){
+        const uid = takenRow.uid;
+        const { data: existingRow } = await supabase.from('users').select('role').eq('id', uid).maybeSingle();
+        const oldRole = existingRow ? (existingRow.role || 'user') : 'user';
         if (oldRole === 'admin' && r.peran !== 'admin' && state.users.filter(x => x.role === 'admin').length <= 1){
           results.push({ ...r, password: '(tetap)', status: 'GAGAL (admin terakhir tidak bisa diturunkan)' });
           continue;
         }
-        await updateDoc(doc(db, 'users', uid), { nama: r.nama, username: r.username, ...importExtra(r, r.peran), role: r.peran });
+        const { error: impErr1 } = await supabase.from('users').update({ nama: r.nama, username: r.username, ...importExtra(r, r.peran), role: r.peran }).eq('id', uid);
+        if (impErr1) throw impErr1;
         results.push({ ...r, password: '(tetap)', status: 'DITIMPA (profil diperbarui)' });
         continue;
       }
-      const sec = secondaryAuth();
-      const cred = await createUserWithEmailAndPassword(sec, email, password);
-      await setDoc(doc(db, 'users', cred.user.uid), { nama: r.nama, username: r.username, email, ...importExtra(r, r.peran), role: r.peran, createdAt: todayISO() });
-      await setDoc(doc(db, 'usernames', r.username), { uid: cred.user.uid, email });
-      await signOut(sec);
+      const sec = secondaryClient();
+      const { data: signData, error: signErr } = await sec.auth.signUp({ email, password });
+      if (signErr) throw signErr;
+      if (!signData.user) throw new Error('Akun auth tidak dibuat.');
+      const { error: insErr } = await supabase.from('users').insert({ id: signData.user.id, nama: r.nama, username: r.username, email, ...importExtra(r, r.peran), role: r.peran, created_at: todayISO() });
+      if (insErr) throw insErr;
+      await sec.auth.signOut();
       results.push({ ...r, password, status: 'OK' });
     } catch (e) {
       console.error(e);
       // Email sudah dipakai di Auth tapi belum ada di usernames -> coba cari via koleksi users lalu timpa profilnya
-      if (e && e.code === 'auth/email-already-in-use'){
+      if (e && (String(e.message || '').toLowerCase().includes('already registered') || String(e.code || '') === 'user_already_exists')){
         const existing = await findUserByEmail(email);
         if (existing){
           const oldRole = existing.role || 'user';
@@ -3410,8 +3347,8 @@ async function runImport(){
             results.push({ ...r, password: '(tetap)', status: 'GAGAL (admin terakhir tidak bisa diturunkan)' });
             continue;
           }
-          await updateDoc(doc(db, 'users', existing.id), { nama: r.nama, username: r.username, ...importExtra(r, r.peran), role: r.peran });
-          await setDoc(doc(db, 'usernames', r.username), { uid: existing.id, email });
+          const { error: impErr2 } = await supabase.from('users').update({ nama: r.nama, username: r.username, ...importExtra(r, r.peran), role: r.peran }).eq('id', existing.id);
+          if (impErr2) throw impErr2;
           results.push({ ...r, password: '(tetap)', status: 'DITIMPA (profil diperbarui)' });
           continue;
         }
@@ -3467,7 +3404,8 @@ $('#btnLogout').addEventListener('click', logout);
 // muat unit contoh (hanya muncul untuk admin saat database proyektor masih kosong)
 $('#btnSeedUnits').addEventListener('click', async () => {
   try {
-    await Promise.all(UNIT_CONTOH.map(u => addDoc(collection(db, 'projectors'), u)));
+    const { error: seedErr } = await supabase.from('projectors').insert(UNIT_CONTOH.map(u => ({ id: crypto.randomUUID(), kode: u.kode, nama: u.nama, status: u.status })));
+    if (seedErr) throw seedErr;
     showToast('8 unit contoh berhasil dimuat ke database.');
   } catch (err) {
     console.error(err);
@@ -3536,6 +3474,8 @@ document.addEventListener('click', e => {
   if (rejectBtn){ rejectReturn(resolveMemberCsv(rejectBtn.dataset.reject)); return; }
   const delUser = e.target.closest('[data-delete-user]');
   if (delUser) return deleteUser(delUser.dataset.deleteUser);
+  const resetPass = e.target.closest('[data-reset-password]');
+  if (resetPass) return resetUserPassword(resetPass.dataset.resetPassword);
   const closeBtn = e.target.closest('[data-close-modal]');
   if (closeBtn) return closeModal(closeBtn.dataset.closeModal);
   const addEdit = e.target.closest('[data-add-edit-item]');
@@ -3639,27 +3579,10 @@ async function handlePaketSubmit(e){
     mataKuliah
   };
   try {
-    await runTransaction(db, async (tx) => {
-      // Fase 1: semua read dulu
-      const reads = [];
-      for (const it of pinjamItems){
-        const ref = doc(db, it.jenis === 'lcd' ? 'projectors' : 'rooms', it.itemId);
-        const snap = await tx.get(ref);
-        if (!snap.exists()) throw new Error('UNIT_GONE');
-        if (snap.data().status !== 'tersedia') throw new Error('UNIT_TAKEN');
-        reads.push({ it, ref, snap });
-      }
-      // Fase 2: baru semua write
-      for (const { it, ref } of reads){
-        tx.update(ref, { status: 'dipinjam' });
-        tx.set(doc(collection(db, it.jenis === 'lcd' ? 'loans' : 'room_loans')), {
-          ...(it.jenis === 'lcd' ? { projectorId: it.itemId } : { roomId: it.itemId }),
-          ...borrower,
-          tglPinjam: mulai,
-          tglKembali: null,
-          status: 'dipinjam'
-        });
-      }
+    await rpcCall('borrow_items', {
+      p_items: pinjamItems.map(it => ({ jenis: it.jenis, itemId: it.itemId })),
+      p_borrower: borrower,
+      p_tgl_pinjam: mulai
     });
     showToast('Peminjaman ' + pinjamItems.length + ' item berhasil diproses. Terima kasih!');
     try { await syncUserAutoLock(currentUser.id); } catch (_) {}
@@ -3791,7 +3714,8 @@ $('#btnSendReset').addEventListener('click', async () => {
   const email = $('#newUserEmail').value.trim();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return showToast('Email akun tidak valid.', 'error');
   try {
-    await sendPasswordResetEmail(auth, email);
+    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + window.location.pathname });
+    if (error) throw error;
     showToast('Link reset password terkirim ke email akun tersebut.');
   } catch (err) {
     console.error(err);
@@ -3831,27 +3755,6 @@ $('#btnDownloadCreds').addEventListener('click', () => {
   a.href = url; a.download = 'akun-mesinbook.csv'; a.click();
   URL.revokeObjectURL(url);
 });
-$('#btnExportDataJson').addEventListener('click', () => {
-  if (!currentUser || currentUser.role !== 'admin') return showToast('Hanya admin yang bisa export data.', 'error');
-  const payload = {
-    exportedAt: nowLocalValue(),
-    app: 'MESINBOOK-Firebase',
-    users: state.users || [],
-    projectors: state.projectors || [],
-    rooms: state.rooms || [],
-    loans: state.loans || [],
-    room_loans: state.roomLoans || [],
-    notifications: state.notifications || []
-  };
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = 'mesinbook-export-' + todayISO() + '.json';
-  a.click();
-  URL.revokeObjectURL(url);
-  showToast('Data berhasil diexport (JSON).');
-});
 $('#btnCopyCreds').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(credsCsv().replace(/^\uFEFF/, '')); showToast('Daftar akun disalin ke clipboard.'); }
   catch { showToast('Gagal menyalin. Gunakan Unduh CSV.', 'error'); }
@@ -3884,7 +3787,9 @@ if (!isConfigured()){
   $('#appScreen').classList.add('hidden');
 }
 
-onAuthStateChanged(auth, async (fbUser) => {
+supabase.auth.onAuthStateChange(async (_event, session) => {
+  const fbUser = session ? session.user : null;
+  currentAuthUser = fbUser;
   // belum ada sesi? tampilkan layar login
   if (!fbUser){
     stopSubscriptions();
@@ -3894,39 +3799,25 @@ onAuthStateChanged(auth, async (fbUser) => {
     switchAuthTab('login');
     return;
   }
+  // refresh token / event lain untuk user yang sama — abaikan, sesi sudah masuk
+  if (currentUser && currentUser.id === fbUser.id) return;
 
-  // sesi anonim lama (dari versi sebelumnya) — keluarkan, kembali ke layar login
-  if (fbUser.isAnonymous){
-    await signOut(auth);
-    return;
-  }
-
-  // admin (email + password)
   try {
-    const snap = await getDoc(doc(db, 'users', fbUser.uid));
-    const data = snap.exists() ? snap.data() : null;
-    if (data && data.role === 'admin' && fbUser.emailVerified){
-      currentUser = { id: fbUser.uid, ...data };
+    const { data: profile, error } = await supabase.from('users').select('*').eq('id', fbUser.id).maybeSingle();
+    if (error) throw error;
+    const data = profile ? mapUser(profile) : null;
+    if (data && (data.role === 'admin' || data.role === 'user')){
+      currentUser = { id: fbUser.id, ...data };
       startSubscriptions();
       enterApp();
       return;
     }
-    if (data && data.role === 'user'){
-      currentUser = { id: fbUser.uid, ...data };
-      startSubscriptions();
-      enterApp();
-      return;
-    }
-    if (data && data.role === 'admin' && !fbUser.emailVerified){
-      showToast('Email admin belum diverifikasi. Cek inbox email kamu.', 'warning');
-    } else {
-      showToast('Akun ini tidak bisa masuk. Kemungkinan email admin belum diverifikasi — cek inbox email.', 'warning');
-    }
+    showToast('Akun ini tidak bisa masuk. Profil pengguna tidak ditemukan — hubungi admin.', 'warning');
     // tidak berhak masuk — kembali ke layar login
-    await signOut(auth);
+    await supabase.auth.signOut();
   } catch (err) {
     console.error(err);
-    await signOut(auth).catch(() => {});
+    await supabase.auth.signOut().catch(() => {});
     showToast('Gagal terhubung ke server. Periksa koneksi internet.', 'error');
   }
 });
