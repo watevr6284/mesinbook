@@ -86,11 +86,15 @@ create table if not exists public.notifications (
   borrower_kelas text not null default '',
   mata_kuliah    text not null default '',
   paket_key      text not null default '',
+  title          text not null default '',
+  type           text not null default 'pengingat_kembali',
   items          text not null default '',
   message        text not null default '',
   created_at     text not null default '',
   "read"         boolean not null default false,
-  created_by     uuid
+  created_by     uuid,
+  sender_name    text not null default '',
+  sender_username text not null default ''
 );
 
 create index if not exists loans_user_status_idx       on public.loans (user_id, status);
@@ -580,3 +584,31 @@ grant select, insert, update, delete on all tables in schema public to authentic
 grant select on public.usernames to anon;
 alter default privileges in schema public grant all on tables to service_role;
 alter default privileges in schema public grant select, insert, update, delete on tables to authenticated;
+
+-- View daftar admin (untuk user memilih penerima pesan ke admin)
+create or replace view public.admins_public as select id, nama from public.users where role = 'admin';
+grant select on public.admins_public to authenticated;
+
+-- ---------------------------------------------------------------------
+-- 8) PUSH SUBSCRIPTIONS (PWA Web Push / VAPID)
+-- ---------------------------------------------------------------------
+create table if not exists public.push_subscriptions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.users(id) on delete cascade,
+  endpoint text not null unique,
+  p256dh text not null,
+  auth text not null,
+  user_agent text not null default '',
+  created_at timestamptz not null default now()
+);
+alter table public.push_subscriptions enable row level security;
+drop policy if exists push_select on public.push_subscriptions;
+create policy push_select on public.push_subscriptions for select to authenticated using (user_id = auth.uid());
+drop policy if exists push_insert on public.push_subscriptions;
+create policy push_insert on public.push_subscriptions for insert to authenticated with check (user_id = auth.uid());
+drop policy if exists push_update on public.push_subscriptions;
+create policy push_update on public.push_subscriptions for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+drop policy if exists push_delete on public.push_subscriptions;
+create policy push_delete on public.push_subscriptions for delete to authenticated using (user_id = auth.uid());
+grant select, insert, update, delete on public.push_subscriptions to authenticated;
+grant all on public.push_subscriptions to service_role;
